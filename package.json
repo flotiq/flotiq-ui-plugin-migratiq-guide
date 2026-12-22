@@ -1,0 +1,14 @@
+{
+  "name": "flotiq-ui-plugin-migratiq-guide",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Flotiq UI plugin: the steps left after a migration made with Migratiq",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

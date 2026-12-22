@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migratiq guide: preview</title>
+<style>
+  body { margin: 0; font: 15px/1.5 Inter, "Segoe UI", system-ui, sans-serif; background: #f4f6fa; color: #101828; }
+  body.dark { background: #0b1220; color: #f3f6fb; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding: 12px 24px; border-bottom: 1px solid #dfe8f5; }
+  body.dark header { border-color: #33415a; }
+  header strong { margin-right: auto; }
+  select, button { font: inherit; padding: 4px 8px; }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }
+  .note { color: #4a5565; font-size: 14px; }
+  body.dark .note { color: #a6b0c0; }
+  pre { margin: 0; padding: 12px; border-radius: 8px; background: #e7f1fe; overflow: auto; font-size: 12.5px; max-height: 220px; }
+  body.dark pre { background: #1b2a44; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Preview, not Flotiq</strong>
+  <label>Migration
+    <select id="variant">
+      <option value="full">With fixes, website, webhooks, plan, languages</option>
+      <option value="clean">Nothing to check (2 steps)</option>
+      <option value="mobile">Only a mobile app</option>
+      <option value="both">Website and app</option>
+      <option value="payload">From Payload</option>
+      <option value="nolinks">Without download links</option>
+      <option value="none">No migration in settings</option>
+    </select>
+  </label>
+  <button type="button" id="dark">Dark</button>
+  <button type="button" id="reset">Start over</button>
+</header>
+<main>
+  <p class="note" id="state"></p>
+  <div id="dashboard"></div>
+  <p class="note">Plugin settings as saved by the plugin:</p>
+  <pre id="saved"></pre>
+</main>
+<script>
+// A stand-in for the Flotiq panel: one plugin, one dashboard event, settings kept in memory.
+// It uses the same field names of the section that test T0-18 saw the panel read.
+(async function () {
+  const example = await (await fetch('/settings.json')).json();
+  const variants = {
+    full: (s) => s,
+    clean: (s) => ({ ...s, review: [], plan: null, otherLocales: null, webhooks: 0 }),
+    mobile: (s) => ({ ...s, usage: ['mobile_app'], webhooks: 0 }),
+    both: (s) => ({ ...s, usage: ['website', 'mobile_app'] }),
+    payload: (s) => ({ ...s, source: 'payload', otherLocales: null, review: s.review.map((g) => ({ ...g, items: g.items.map(({ url, ...item }) => item) })) }),
+    nolinks: (s) => ({ ...s, links: {} }),
+    none: () => null,
+  };
+
+  const select = document.getElementById('variant');
+  const saved = document.getElementById('saved');
+  const state = document.getElementById('state');
+  const dashboard = document.getElementById('dashboard');
+  let settings = '';
+  let listener = null;
+
+  const show = () => {
+    const section = listener ? listener({ rerender: show }) : null;
+    dashboard.replaceChildren();
+    if (section && section.visible !== false && section.content) dashboard.append(section.content);
+    state.textContent = section ? `Section "${section.label}" (${section.id}) is on the dashboard.` : 'The plugin added nothing to the dashboard.';
+    saved.textContent = settings ? JSON.stringify(JSON.parse(settings).progress || {}, null, 2) : '(empty)';
+  };
+
+  window.FlotiqPlugins = {
+    add(info, callback) {
+      const handler = { on: (event, fn) => { if (event === 'flotiq.dashboard.section::add') listener = fn; } };
+      const globals = {
+        getPluginSettings: () => settings,
+        setPluginSettings: (text) => { settings = text; saved.textContent = JSON.stringify(JSON.parse(text).progress || {}, null, 2); },
+        getSpaceId: () => 'preview',
+      };
+      // The plugin saves its progress in its own object, as it does in Flotiq
+      const client = { _plugin_settings: { patch: async (id, data) => { settings = data.settings; return { ok: true, body: data }; } } };
+      callback(handler, client, globals);
+    },
+  };
+
+  const load = () => {
+    // The plugin reads its settings once, so each variant gets a fresh copy of the script
+    Object.keys(localStorage).filter((key) => key.startsWith('migratiq-guide:')).forEach((key) => localStorage.removeItem(key));
+    const made = variants[select.value](structuredClone(example));
+    settings = made ? JSON.stringify(made) : '';
+    listener = null;
+    document.querySelectorAll('script[data-plugin]').forEach((node) => node.remove());
+    const script = document.createElement('script');
+    script.src = `/index.js?${Date.now()}`;
+    script.dataset.plugin = '';
+    script.onload = show;
+    document.body.append(script);
+  };
+
+  select.addEventListener('change', load);
+  document.getElementById('reset').addEventListener('click', load);
+  document.getElementById('dark').addEventListener('click', () => document.body.classList.toggle('dark'));
+  load();
+})();
+</script>
+</body>
+</html>
