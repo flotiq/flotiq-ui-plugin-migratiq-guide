@@ -1,8 +1,16 @@
-# Migratiq guide: a Flotiq UI plugin
+# Migratiq Guide Plugin
 
-After a migration made with Migratiq, this plugin shows on the dashboard of the Space the steps that are left to finish the move: checking the list of simplified and skipped items, switching the website to Flotiq and turning off the old CMS. It is the second place of the guide that Migratiq shows after a migration, with the same steps and texts.
+## Overview
 
-Status: a working draft. It runs only with the script served from `localhost`. It isn't on the Flotiq plugin host yet, and Migratiq doesn't install it yet. On 22 December 2026 it passed a trial in the production panel on a test Space: the section on the dashboard, saving progress and hiding the guide.
+After a migration made with Migratiq, this plugin shows on the dashboard of the Space the steps that are left to finish the move:
+
+1. Check what needs a look: the list of simplified and skipped items.
+2. Switch the website to Flotiq.
+3. Turn off the old CMS.
+
+It is the second place of the guide that Migratiq shows after a migration, with the same steps and texts.
+
+Status: a working draft. It runs only with the script served from `localhost`. It isn't on the Flotiq plugin host yet, and Migratiq doesn't install it yet. On 22 December 2026, version 0.1.0 passed a trial in the production panel on a test Space: the section on the dashboard, saving progress and hiding the guide.
 
 ## How it works
 
@@ -10,9 +18,9 @@ Status: a working draft. It runs only with the script served from `localhost`. I
 2. The panel loads the script and the plugin reads `settings`. It detects nothing by itself: if `settings` holds no migration in a format it knows, it adds nothing to the dashboard.
 3. Progress (ticked groups, confirmations) is saved in three places: in the browser, in the panel's memory (`setPluginSettings`) and in the plugin's own `_plugin_settings` object in Flotiq, through the API client the panel gives to plugins. The copy in Flotiq lets everyone in the Space see the same state. If Flotiq refuses the write, progress stays in that person's browser and the console gets a warning. On load, the newer copy wins.
 
-The plugin is one file, `src/index.js`, with no build step and no packages. It uses the Flotiq API only through the panel's client and only to save its own settings. It calls no other server.
+The plugin uses the Flotiq API only through the panel's client and only to save its own settings. It calls no other server.
 
-## Settings
+## Migration data
 
 The `settings` field is JSON text. An example is in `examples/settings.json`. This is also the format Migratiq is going to write.
 
@@ -36,45 +44,53 @@ Rules:
 - Anyone who can edit the Space can change the settings. So text from the settings goes onto the page only as text, and links must start with `https://`.
 - The reasons (`items[].text`) come ready from Migratiq.
 
-## Running it
+## Development
 
-Node 22 or newer. Nothing to install.
+### Quick start
 
-**Preview without Flotiq**
+The plugin is one hand-written file, `plugins/index.js`, with no packages, so there is nothing to install. Node 22 or newer.
 
-```bash
-node scripts/dev.mjs
-```
+1. `yarn start` - serves the plugin and a preview page from `http://localhost:3053`
+2. `yarn test` - runs the tests
+3. `yarn build` - production build
 
-`http://localhost:3053/` shows a page that stands in for the dashboard, with a choice of migrations and a dark mode.
+`npm start`, `npm test` and `npm run build` do the same.
 
-**In the real panel, on a test Space**
+### Output
 
-1. Set `FLOTIQ_API_KEY` in your terminal: a read and write key of a test Space. The script never prints it.
-2. Install the plugin with the example settings:
+The build copies the plugin to `dist/index.js` and the manifest to `dist/plugin-manifest.json`.
 
-   ```bash
-   node scripts/install.mjs
-   ```
+### Preview
 
-3. Run `node scripts/dev.mjs`, open the dashboard of that Space in a browser on the same computer and reload the page.
-4. When you finish, remove the plugin: `node scripts/install.mjs --remove`.
+With `yarn start` running, `http://localhost:3053/` shows a page that stands in for the dashboard, with a choice of migrations and a dark mode.
 
-This works only on the computer that runs the local server. Other people in that Space won't get the script.
+### Loading the plugin
 
-## Tests
+The plugin shows nothing without a migration in its settings, so loading it from the manifest alone is not enough. To see it in the panel, write the same object that Migratiq writes. With `yarn start` running, the local server gives that object with the example migration at `/plugin-object.json`.
+
+Use a test Space and a key with read and write access, set as `FLOTIQ_API_KEY` in your terminal:
 
 ```bash
-node --test
+curl -s http://localhost:3053/plugin-object.json | curl -s -X POST "https://api.flotiq.com/api/v1/content/_plugin_settings" -H "X-AUTH-TOKEN: $FLOTIQ_API_KEY" -H "Content-Type: application/json" --data-binary @-
 ```
+
+Then open the dashboard of that Space in a browser on the same computer and reload the page. To remove the plugin:
+
+```bash
+curl -s -X DELETE "https://api.flotiq.com/api/v1/content/_plugin_settings/flotiq.migratiq-guide" -H "X-AUTH-TOKEN: $FLOTIQ_API_KEY"
+```
+
+To start over with clean progress, remove the plugin and write it again. This works only on the computer that runs the local server. Other people in that Space won't get the script.
+
+### Tests
 
 The tests cover reading the settings, the order and locks of the steps, and what the buttons do, on a stand-in for the page. They don't open a browser.
 
-## Releases
+### Releases
 
-Every push to `main` runs the tests, builds `dist/` and attaches `<version>.tar.gz` to the GitHub release tagged with the version from `plugin-manifest.json`, the same way other Flotiq UI plugins do. The archive holds `index.js` and `plugin-manifest.json`.
+Every push to `main` runs the tests, builds `dist/` and attaches `<version>.tar.gz` to the GitHub release tagged with the version from `plugin-manifest.json`. The archive holds `index.js` and `plugin-manifest.json`.
 
-To release a new version, change the version in `plugin-manifest.json`, `package.json` and `src/index.js` (a test checks that they match) and add an entry to `CHANGELOG.md`. A push without a new version replaces the archive of the current release.
+To release a new version, change the version in `plugin-manifest.json`, `package.json` and `plugins/index.js` (a test checks that they match) and add an entry to `CHANGELOG.md`. A push without a new version replaces the archive of the current release.
 
 ## What we learned about the panel
 
@@ -88,12 +104,17 @@ None of this is in the plugin documentation; it comes from trials in the product
 ## Not verified and open
 
 - **Script host.** Production loads plugins only from a few hosts, among them Flotiq's own plugin host and `localhost`. For the plugin to work for customers the script has to be served from the Flotiq plugin host. Then `url` in `plugin-manifest.json` changes.
+- **The plugin ID with a dot.** The trial used the ID `migratiq-guide`, also as the ID of the object. `flotiq.migratiq-guide` as an object ID, and the commands in "Loading the plugin", were not tried yet.
+- **The permission in the manifest.** Added after the trial, so not tried in the panel yet.
 - **Downloading the AI kit.** Everyone in the Space can see the address in `links.kit`. If the download needs a private link to the migration, it has to be decided whether such a link may sit in plugin settings. Without an address the plugin sends the user to the migration page in Migratiq and doesn't hold back the confirmation.
 - **Progress shared with Migratiq.** Ticks in the plugin and in the guide in Migratiq are separate for now.
 - **Saving progress as a regular user.** Not tried for a user of the Space without administrator rights.
-- **The permission in the manifest.** Added after the trial, so not tried in the panel yet.
-- **Bringing a hidden guide back.** After a reload there is no way to show it again other than installing the plugin anew.
+- **Bringing a hidden guide back.** After a reload there is no way to show it again other than writing the plugin anew.
 - **Dark mode.** The styles assume the class `dark` on the panel's page.
 - **A second migration into the same Space.** A new write replaces the settings together with the progress.
 - **Small screens.** Not looked at on a phone.
-- **Licence.** No licence file yet.
+- **Licence.** No licence file yet. Other Flotiq UI plugins use MIT.
+
+## Collaborating
+
+If you found a bug, please open an issue in this repository. For questions and ideas, use the [Flotiq Discord server](https://discord.gg/FwXcHnX).

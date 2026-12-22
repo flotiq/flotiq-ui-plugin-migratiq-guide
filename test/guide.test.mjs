@@ -74,7 +74,7 @@ Object.defineProperty(globalThis, 'localStorage', {
   value: { getItem: (key) => (local.has(key) ? local.get(key) : null), setItem: (key, value) => local.set(key, value) },
 });
 
-const { PLUGIN, parseSettings, stepsOf, isDone, isLocked, firstOpen, start } = createRequire(import.meta.url)('../src/index.js');
+const { PLUGIN, parseSettings, stepsOf, isDone, isLocked, firstOpen, start } = createRequire(import.meta.url)('../plugins/index.js');
 
 /** Starts the plugin the way the panel does and fires the dashboard event once. */
 function run(settings, { saveFails = false, patchFails = false, noClient = false } = {}) {
@@ -305,7 +305,7 @@ test('when Flotiq does not take the progress, it stays in this browser', async (
     const first = run({ ...example(), review: [], links: {} }, options);
     button(first.root, 'My website reads from Flotiq').listeners.click();
     await tick();
-    assert.equal(JSON.parse(local.get('migratiq-guide:space-1:demo-0001')).switched, true);
+    assert.equal(JSON.parse(local.get('flotiq.migratiq-guide:space-1:demo-0001')).switched, true);
 
     // After a reload Flotiq still gives the settings without progress
     const second = run({ ...example(), review: [], links: {} });
@@ -317,13 +317,13 @@ test('when Flotiq does not take the progress, it stays in this browser', async (
 
 test('between this browser and Flotiq the newer progress wins', () => {
   const settings = { ...example(), review: [], links: {} };
-  local.set('migratiq-guide:space-1:demo-0001', JSON.stringify({ switched: true, at: 2000 }));
+  local.set('flotiq.migratiq-guide:space-1:demo-0001', JSON.stringify({ switched: true, at: 2000 }));
   assert.match(run({ ...settings, progress: { at: 1000 } }).root.textContent, /Step 2 of 2/);
   assert.match(run({ ...settings, progress: { at: 3000 } }).root.textContent, /Step 1 of 2/);
 });
 
 test('a new migration does not inherit progress kept in this browser', () => {
-  local.set('migratiq-guide:space-1:demo-0001', JSON.stringify({ switched: true, at: 2000 }));
+  local.set('flotiq.migratiq-guide:space-1:demo-0001', JSON.stringify({ switched: true, at: 2000 }));
   const { root } = run({ ...example(), migrationId: 'demo-0002', review: [], links: {} });
   assert.match(root.textContent, /Step 1 of 2/);
 });
@@ -360,7 +360,7 @@ test('more than 50 rows in a group wait behind "Show more"', () => {
 });
 
 test('text from settings never goes in as HTML', () => {
-  const source = readFileSync(join(ROOT, 'src', 'index.js'), 'utf8');
+  const source = readFileSync(join(ROOT, 'plugins', 'index.js'), 'utf8');
   assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/);
 });
 
@@ -368,6 +368,7 @@ test('the manifest matches the plugin', () => {
   const manifest = JSON.parse(readFileSync(join(ROOT, 'plugin-manifest.json'), 'utf8'));
   assert.equal(manifest.id, PLUGIN.id);
   assert.equal(manifest.name, PLUGIN.name);
+  assert.equal(manifest.description, PLUGIN.description);
   assert.equal(manifest.version, PLUGIN.version);
   assert.deepEqual(manifest.permissions, PLUGIN.permissions);
   assert.equal(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version, PLUGIN.version);

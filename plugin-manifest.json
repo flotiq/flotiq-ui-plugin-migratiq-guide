@@ -1,8 +1,8 @@
 {
-  "id": "migratiq-guide",
-  "name": "Migratiq guide",
+  "id": "flotiq.migratiq-guide",
+  "name": "Migratiq Guide",
   "description": "Shows the steps left after a migration made with Migratiq on the dashboard of the Space.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "repository": "https://github.com/flotiq/flotiq-ui-plugin-migratiq-guide",
   "url": "http://localhost:3053/index.js",
   "permissions": [

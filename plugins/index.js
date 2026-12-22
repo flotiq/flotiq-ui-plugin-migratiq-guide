@@ -3,7 +3,7 @@
  * a migration made with Migratiq. It follows the mockup of the guide in the Migratiq repo (UX.7).
  *
  * The plugin detects nothing by itself. Migratiq writes the plugin into the Space after a migration
- * and puts what to show into the plugin settings, as JSON text (see README, "Settings").
+ * and puts what to show into the plugin settings, as JSON text (see README, "Migration data").
  * Without valid settings the plugin adds nothing to the dashboard.
  *
  * One plain script, no build step and no packages. Text from settings goes in through textContent
@@ -13,9 +13,10 @@
   'use strict';
 
   const PLUGIN = {
-    id: 'migratiq-guide',
-    name: 'Migratiq guide',
-    version: '0.1.0',
+    id: 'flotiq.migratiq-guide',
+    name: 'Migratiq Guide',
+    description: 'Shows the steps left after a migration made with Migratiq on the dashboard of the Space.',
+    version: '0.2.0',
     // The plugin saves progress in its own settings object; the same entry is in plugin-manifest.json
     permissions: [{ type: 'CO', ctdName: '_plugin_settings', canUpdate: true }],
   };
