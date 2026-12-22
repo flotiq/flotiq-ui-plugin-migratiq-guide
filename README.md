@@ -107,7 +107,7 @@ None of this is in the plugin documentation; it comes from trials in the product
 - **The plugin ID with a dot.** The trial used the ID `migratiq-guide`, also as the ID of the object. `flotiq.migratiq-guide` as an object ID, and the commands in "Loading the plugin", were not tried yet.
 - **The permission in the manifest.** Added after the trial, so not tried in the panel yet.
 - **Downloading the AI kit.** Everyone in the Space can see the address in `links.kit`. If the download needs a private link to the migration, it has to be decided whether such a link may sit in plugin settings. Without an address the plugin sends the user to the migration page in Migratiq and doesn't hold back the confirmation.
-- **Progress shared with Migratiq.** Ticks in the plugin and in the guide in Migratiq are separate for now.
+- **Progress shared with Migratiq.** Ticks in the plugin and in the guide in Migratiq are separate. The plugin says so under the list and lets the user hide the guide at any time.
 - **Saving progress as a regular user.** Not tried for a user of the Space without administrator rights.
 - **Bringing a hidden guide back.** After a reload there is no way to show it again other than writing the plugin anew.
 - **Dark mode.** The styles assume the class `dark` on the panel's page.

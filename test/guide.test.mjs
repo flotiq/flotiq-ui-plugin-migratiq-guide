@@ -328,9 +328,25 @@ test('a new migration does not inherit progress kept in this browser', () => {
   assert.match(root.textContent, /Step 1 of 2/);
 });
 
+test('the guide can be hidden from the start, for people who finished in Migratiq', async () => {
+  const { root, saved, fire } = run(example());
+  assert.match(root.textContent, /Already done these steps in Migratiq\? Then this list is out of date\./);
+  button(root, 'Hide this guide').listeners.click();
+  await tick();
+  assert.equal(saved.at(-1).progress.hidden, true);
+  assert.deepEqual(saved.at(-1).progress.checked, [], 'hiding ticks nothing off');
+  assert.match(root.textContent, /^This guide is hidden\./);
+  assert.equal(fire().visible, false);
+
+  button(root, 'Show it again').listeners.click();
+  await tick();
+  assert.match(root.textContent, /Step 1 of 3/);
+});
+
 test('a hidden guide stays registered, but not visible', async () => {
   const done = { checked: example().review.map((group) => group.id), kit: true, switched: true, off: true };
   const { root, saved, fire } = run({ ...example(), progress: done });
+  assert.doesNotMatch(root.textContent, /Already done these steps in Migratiq/);
   button(root, 'Hide this guide').listeners.click();
   await tick();
   assert.equal(saved.at(-1).progress.hidden, true);

@@ -16,7 +16,7 @@
     id: 'flotiq.migratiq-guide',
     name: 'Migratiq Guide',
     description: 'Shows the steps left after a migration made with Migratiq on the dashboard of the Space.',
-    version: '0.2.1',
+    version: '0.2.2',
     // The plugin saves progress in its own settings object; the same entry is in plugin-manifest.json
     permissions: [{ type: 'CO', ctdName: '_plugin_settings', canUpdate: true }],
   };
@@ -179,6 +179,7 @@
 .mq-btn[disabled]{opacity:.5;cursor:default}
 .mq-link{padding:0;border:0;background:none;font:inherit;font-weight:600;color:var(--mq-blue);text-decoration:underline;text-underline-offset:3px;cursor:pointer;justify-self:start}
 .mq-quiet{color:var(--mq-muted);font-size:14px}
+.mq-foot{margin-top:16px}
 .mq-code{white-space:pre-wrap;padding:12px 14px;border-radius:8px;background:var(--mq-tint);color:var(--mq-ink);font-family:ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;font-size:13.5px}
 @media (max-width:640px){.mq-guide{padding:16px}.mq-body{padding-left:0}.mq-items{padding-left:0}.mq-items li{grid-template-columns:minmax(0,1fr)}}
 `;
@@ -335,6 +336,10 @@
           isOpen ? h('div', { class: 'mq-body' },
             step === 'check' ? checkBody(model, ui, act) : step === 'switch' ? switchBody(model, act) : offBody(model, act)) : null);
       })),
+      // The same steps are in Migratiq, and ticks made there don't reach this list
+      finished ? null : h('div', { class: 'mq-go mq-foot' },
+        h('span', { class: 'mq-quiet' }, 'Already done these steps in Migratiq? Then this list is out of date.'),
+        h('button', { type: 'button', class: 'mq-link', onclick: act.hide }, 'Hide this guide')),
     ];
   }
 
