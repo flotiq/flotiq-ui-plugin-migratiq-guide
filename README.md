@@ -22,27 +22,39 @@ The plugin uses the Flotiq API only through the panel's client and only to save 
 
 ## Migration data
 
-The `settings` field is JSON text. An example is in `examples/settings.json`. This is also the format Migratiq is going to write.
+The `settings` field is JSON text. An example is in `examples/settings.json`. Migratiq writes this format at the end of an import (`packages/core/src/guide-plugin.ts` in the Migratiq repo).
 
 | Field | Meaning |
 |---|---|
-| `v` | Version of the format, now `1`. The plugin ignores any other value |
+| `v` | Version of the format, now `2`. The plugin ignores any other value |
 | `source` | `contentful` or `payload` |
 | `spaceName` | Name of the Space, used in the texts |
 | `usage` | Where the content is used. `mobile_app` alone gives the version without the AI kit |
-| `review` | Groups to check: `id`, `label`, `skipped`, `simplified` and `items` (`title`, `code`, `text`, `url`). An empty list removes step 1 |
+| `review` | Groups to check, described below. An empty list removes step 1 |
 | `webhooks` | Number of webhooks that were moved. Zero hides the part about webhooks |
 | `plan` | `objects` and `freeLimit`. The warning shows when there are more objects than the limit |
 | `otherLocales` | `moved` and `left`: languages that stayed in the source |
-| `links` | `kit` and `names`: where to download the AI kit and the list of names |
+| `links` | Optional. `kit` and `names`: where to download the AI kit and the list of names. Migratiq does not write it yet, so the guide sends the user to the migration page in Migratiq |
 | `progress` | Written by the plugin: `checked`, `kit`, `switched`, `off`, `hidden` and `at` (time of the last change) |
 | `migrationId`, `finishedAt` | Not shown. A new `migrationId` starts the progress from zero |
 
 Rules:
 
-- `settings` holds no keys and no content of entries, only identifiers, numbers and ready sentences.
+- `settings` holds no keys and no content of entries, only identifiers, codes and numbers.
 - Anyone who can edit the Space can change the settings. So text from the settings goes onto the page only as text, and links must start with `https://`.
-- The reasons (`items[].text`) come ready from Migratiq.
+- Migratiq writes codes, and the plugin has the sentences for them ("Reasons" in `plugins/index.js`). They are a copy of the sentences of step 8 in Migratiq (`apps/web/src/steps/result/view.ts` there), so a change of a sentence has to be made in both places. A code the plugin does not know gets a general sentence.
+
+One group of `review`:
+
+| Field | Meaning |
+|---|---|
+| `id` | `files`, `webhooks` or `type:<ID of the type in the source>`. The plugin keeps ticks by this ID |
+| `label` | Name of the type. Not used for `files` and `webhooks` |
+| `skipped`, `simplified` | How many items of each kind the group has |
+| `unit` | `entry` when `simplified` counts entries only, otherwise `item` |
+| `skippedItems` | Skipped items, one by one: `kind` (`type`, `entry`, `asset`, `webhook`), `sourceId`, `error`, `issues` (`code`, `fieldId`), `name` of a webhook and `entries` of a type |
+| `skippedMore` | Skipped items that are not in `skippedItems`, because Migratiq lists the first 200 of a group |
+| `reasons` | Why items were simplified: `code` (a code of an issue, or `refused`), `fieldId`, `kind` and `count` |
 
 ## Development
 

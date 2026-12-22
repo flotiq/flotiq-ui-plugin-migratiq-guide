@@ -51,7 +51,7 @@
     clean: (s) => ({ ...s, review: [], plan: null, otherLocales: null, webhooks: 0 }),
     mobile: (s) => ({ ...s, usage: ['mobile_app'], webhooks: 0 }),
     both: (s) => ({ ...s, usage: ['website', 'mobile_app'] }),
-    payload: (s) => ({ ...s, source: 'payload', otherLocales: null, review: s.review.map((g) => ({ ...g, items: g.items.map(({ url, ...item }) => item) })) }),
+    payload: (s) => ({ ...s, source: 'payload', otherLocales: null }),
     nolinks: (s) => ({ ...s, links: {} }),
     none: () => null,
   };

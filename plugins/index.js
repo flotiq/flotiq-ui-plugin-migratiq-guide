@@ -16,11 +16,11 @@
     id: 'flotiq.migratiq-guide',
     name: 'Migratiq Guide',
     description: 'Shows the steps left after a migration made with Migratiq on the dashboard of the Space.',
-    version: '0.2.2',
+    version: '0.3.0',
     // The plugin saves progress in its own settings object; the same entry is in plugin-manifest.json
     permissions: [{ type: 'CO', ctdName: '_plugin_settings', canUpdate: true }],
   };
-  const SETTINGS_VERSION = 1;
+  const SETTINGS_VERSION = 2;
   // Internal type that holds the plugins of a Space; the plugin's own object has the plugin ID
   const SETTINGS_TYPE = '_plugin_settings';
   const SOURCES = { contentful: 'Contentful', payload: 'Payload' };
@@ -44,6 +44,115 @@
     }
   }
 
+  // ---------------------------------------------------------------- Reasons
+
+  // Migratiq writes codes, never sentences. The sentences below are a copy of the ones in step 8 of
+  // Migratiq (apps/web/src/steps/result/view.ts there), so a change in one place has to be made in both.
+
+  /** What happened to a field. The field ID keeps its case, also at the start of a sentence. */
+  const ISSUE_REASON = {
+    ref_missing: (f) => `The link in ${f} is empty, because its target is missing or unpublished`,
+    field_unsupported: (f) => `${f} has no match in Flotiq and was left out`,
+    field_as_json: (f) => `${f} moved as JSON text`,
+    rich_text_simplified: (f) => `Some formatting in ${f} became plain text`,
+    value_invalid: (f) => `The value in ${f} doesn\u2019t match the field type`,
+  };
+  /** For an item that is in Flotiq, but not as it was. */
+  const ISSUE_HINT = {
+    ref_missing: (f) => `Set ${f} in Flotiq once its target is there`,
+    field_unsupported: (f) => `If you need ${f}, add it to the type in Flotiq and fill it in by hand`,
+    field_as_json: (f) => `Check ${f} in Flotiq`,
+    rich_text_simplified: (f) => `Check the formatting of ${f} in Flotiq`,
+    value_invalid: (f) => `Fill in ${f} in Flotiq by hand`,
+  };
+  /** In Flotiq, but its links or its publication were refused. */
+  const REFUSED = { reason: 'Flotiq refused its links or its publication, so it may be unpublished or without links', hint: 'Open it in Flotiq, check its links and publish it' };
+  /** A code newer than this plugin. */
+  const UNKNOWN = { reason: 'It moved in a simpler form', hint: 'Check it in Flotiq' };
+  const KIND_LABELS = { type: 'Type', entry: 'Entry', asset: 'File', webhook: 'Webhook' };
+  const KIND_NAMES = { type: 'type', entry: 'entry', asset: 'file', webhook: 'webhook' };
+  const COUNTED = { type: ['type', 'types'], entry: ['entry', 'entries'], asset: ['file', 'files'], webhook: ['webhook', 'webhooks'] };
+
+  // Codes come from the settings, so they are looked up as own keys only
+  const known = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
+  const issueOf = (raw) => ({ code: str(raw && raw.code, 40), field: str(raw && raw.fieldId, 120) || 'a field' });
+  const sentences = (parts) => `${parts.join('. ')}.`;
+
+  /** Why a skipped item did not move and what the user can do, as in step 8 of Migratiq. */
+  function explainSkipped(item, cms) {
+    const issues = item.issues.filter((issue) => known(ISSUE_REASON, issue.code)).map((issue) => ISSUE_REASON[issue.code](issue.field));
+    const kind = KIND_NAMES[item.kind];
+
+    if (item.kind === 'type') {
+      // A skipped type takes its entries with it, and they are not listed apart
+      const withEntries = item.entries > 0 ? `, together with its ${plural(item.entries, 'entry', 'entries')}` : '';
+      if (!item.issues.length && !item.error) {
+        return { reasons: [`You left it out before the transfer${withEntries}`], hint: 'To move it later, start a new migration in Migratiq and choose only this type' };
+      }
+      if (item.error === 'TGT_TYPE_EXISTS') {
+        return {
+          reasons: [`Your Space already had a type with this name, and Migratiq never changes existing types. It was skipped${withEntries}`],
+          hint: 'Start a new migration in Migratiq and give this type another name',
+        };
+      }
+      return { reasons: [...issues, `Flotiq refused this type, so it was skipped${withEntries}`], hint: 'Create the type in Flotiq by hand, or start a new migration for it' };
+    }
+
+    if (item.kind === 'webhook') {
+      const reason = item.error === 'SRC_NOT_FOUND'
+        ? `${cms} didn\u2019t show this webhook during the transfer`
+        : item.error === 'ITEM_INVALID' ? 'Its address or events don\u2019t fit Flotiq' : `Flotiq refused this ${kind}`;
+      return { reasons: [reason], hint: 'If you still need it, add it in Flotiq by hand' };
+    }
+
+    const invalid = item.issues.find((issue) => issue.code === 'value_invalid');
+    switch (item.error) {
+      case 'ASSET_FETCH_FAILED':
+        return { reasons: [...issues, 'We couldn\u2019t download the file'], hint: `Check that it opens in ${cms}, then upload it to Flotiq by hand` };
+      case 'ITEM_TOO_LARGE':
+        return item.kind === 'asset'
+          ? { reasons: [...issues, 'The file is larger than your Flotiq plan allows'], hint: 'Make it smaller or change the plan, then upload it to Flotiq by hand' }
+          : { reasons: [...issues, 'The entry is too large for Flotiq'], hint: `Shorten it in ${cms}, then add it in Flotiq by hand` };
+      // The firewall in front of the Flotiq API stopped it, not Flotiq
+      case 'ITEM_BLOCKED':
+        return {
+          reasons: [...issues, 'The firewall in front of Flotiq stopped this entry before it reached Flotiq, because it contains text such as ${\u2026} or {{\u2026}}'],
+          hint: `Rewrite that text in ${cms}, for example without the braces, then add this entry in Flotiq by hand`,
+        };
+      default: {
+        const reasons = issues.length ? issues : [`Flotiq refused this ${kind}`];
+        if (item.kind === 'asset') return { reasons, hint: 'Check that its name ends with an extension such as .jpg or .pdf, then upload it to Flotiq by hand' };
+        return { reasons, hint: invalid ? `Correct ${invalid.field} in ${cms}, then add this entry in Flotiq by hand` : 'Add this entry in Flotiq by hand' };
+      }
+    }
+  }
+
+  /** Every skipped item has its own row, because each one has to be found and fixed. */
+  function skippedRow(raw, cms) {
+    const kind = str(raw && raw.kind, 20);
+    if (!known(KIND_LABELS, kind)) return null;
+    const { reasons, hint } = explainSkipped({ kind, error: str(raw.error, 40), issues: list(raw.issues).map(issueOf), entries: count(raw.entries) }, cms);
+    return { title: KIND_LABELS[kind], code: str(raw.sourceId, 120), name: str(raw.name, 120), text: `${sentences(reasons)} ${hint}.` };
+  }
+
+  /** Simplified items share a row for each reason, with the number of items it concerns. */
+  function simplifiedRow(raw, groupId) {
+    const kind = str(raw && raw.kind, 20);
+    if (!known(KIND_LABELS, kind)) return null;
+    const issue = issueOf(raw);
+    const { reason, hint } = issue.code === 'refused'
+      ? REFUSED
+      : known(ISSUE_REASON, issue.code) ? { reason: ISSUE_REASON[issue.code](issue.field), hint: ISSUE_HINT[issue.code](issue.field) } : UNKNOWN;
+    // A type has a row of its own only when none of its entries shares the reason
+    const alone = kind === 'type';
+    return {
+      title: alone ? KIND_LABELS.type : plural(count(raw.count) || 1, ...COUNTED[kind]),
+      code: alone && groupId.startsWith('type:') ? groupId.slice('type:'.length) : '',
+      name: '',
+      text: `${reason}. ${hint}.`,
+    };
+  }
+
   /** Turns the settings text into what the guide shows; null when it is not a migration we know. */
   function parseSettings(text) {
     if (typeof text !== 'string' || !text) return null;
@@ -56,19 +165,25 @@
     if (!raw || typeof raw !== 'object' || raw.v !== SETTINGS_VERSION || !SOURCES[raw.source]) return null;
 
     const review = list(raw.review)
-      .map((group) => ({
-        id: str(group && group.id, 80),
-        label: str(group && group.label, 120),
-        skipped: count(group && group.skipped),
-        simplified: count(group && group.simplified),
-        items: list(group && group.items).map((item) => ({
-          title: str(item && item.title, 120),
-          code: str(item && item.code, 120),
-          text: str(item && item.text, 400),
-          url: safeUrl(item && item.url),
-        })),
-      }))
-      .filter((group) => group.id && group.label);
+      .filter((group) => group && typeof group === 'object')
+      .map((group) => {
+        const id = str(group.id, 120);
+        return {
+          id,
+          label: id === 'files' ? 'Files' : id === 'webhooks' ? 'Webhooks' : str(group.label, 120) || 'Entries',
+          skipped: count(group.skipped),
+          simplified: count(group.simplified),
+          // What `simplified` counts: entries only, or anything else too
+          unit: group.unit === 'entry' ? 'entry' : 'item',
+          items: [
+            ...list(group.skippedItems).map((item) => skippedRow(item, SOURCES[raw.source])),
+            ...list(group.reasons).map((reason) => simplifiedRow(reason, id)),
+          ].filter(Boolean),
+          // Skipped items past the ones Migratiq listed
+          more: count(group.skippedMore),
+        };
+      })
+      .filter((group) => group.id);
 
     const usage = list(raw.usage).filter((entry) => typeof entry === 'string');
     const mobile = usage.includes('mobile_app');
@@ -202,8 +317,9 @@
     const { review, progress } = model;
     const skipped = review.reduce((sum, group) => sum + group.skipped, 0);
     const simplified = review.reduce((sum, group) => sum + group.simplified, 0);
+    const onlyEntries = review.every((group) => !group.simplified || group.unit === 'entry');
     const parts = [
-      simplified && `${plural(simplified, 'entry was', 'entries were')} simplified`,
+      simplified && `${onlyEntries ? plural(simplified, 'entry was', 'entries were') : plural(simplified, 'item was', 'items were')} simplified`,
       skipped && `${plural(skipped, 'item was', 'items were')} skipped`,
     ].filter(Boolean);
     const left = review.length - progress.checked.length;
@@ -223,12 +339,13 @@
           // A ticked group folds, as in the mockup
           checked ? null : h('ul', { class: 'mq-items' }, rows.map((item) =>
             h('li', {},
-              h('span', {}, item.title, item.code ? [' ', h('span', { class: 'mq-mono' }, item.code)] : null),
-              h('span', {}, item.text, item.url
-                ? [' ', h('a', { class: 'mq-link', href: item.url, target: '_blank', rel: 'noopener noreferrer' }, `Open in ${model.sourceName} \u2197`)]
-                : null)))),
+              h('span', {}, item.title, item.code ? [' ', h('span', { class: 'mq-mono' }, item.code)] : null, item.name ? ` ${item.name}` : null),
+              h('span', {}, item.text)))),
           !checked && group.items.length > rows.length
             ? h('button', { type: 'button', class: 'mq-link', onclick: () => act.more(group.id) }, `Show ${number(group.items.length - rows.length)} more`)
+            : null,
+          !checked && group.more
+            ? h('p', { class: 'mq-quiet' }, `${plural(group.more, 'more skipped item is', 'more skipped items are')} not listed here.`)
             : null);
       })),
       h('div', { class: 'mq-go' },

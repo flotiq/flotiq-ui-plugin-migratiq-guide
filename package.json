@@ -1,6 +1,6 @@
 {
   "name": "flotiq-ui-plugin-migratiq-guide",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "Shows the steps left after a migration made with Migratiq on the dashboard of the Space.",
   "main": "plugins/index.js",

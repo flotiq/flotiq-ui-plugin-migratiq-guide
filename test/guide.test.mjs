@@ -114,7 +114,9 @@ test('settings that are not a known migration give nothing', () => {
   assert.equal(parseSettings(undefined), null);
   assert.equal(parseSettings('not json'), null);
   assert.equal(parseSettings('[]'), null);
-  assert.equal(parseSettings(JSON.stringify({ ...example(), v: 2 })), null);
+  // The first format carried ready sentences. Migratiq never wrote it.
+  assert.equal(parseSettings(JSON.stringify({ ...example(), v: 1 })), null);
+  assert.equal(parseSettings(JSON.stringify({ ...example(), v: 3 })), null);
   assert.equal(parseSettings(JSON.stringify({ ...example(), source: 'wordpress' })), null);
 });
 
@@ -122,24 +124,22 @@ test('links that are not https are dropped', () => {
   const settings = example();
   settings.links.kit = 'javascript:alert(1)';
   settings.links.names = 'http://migratiq.example.com/names';
-  settings.review[0].items[0].url = 'data:text/html,x';
   const model = parseSettings(JSON.stringify(settings));
   assert.deepEqual(model.links, { kit: '', names: '' });
-  assert.equal(model.review[0].items[0].url, '');
-  assert.match(model.review[0].items[1].url, /^https:\/\//);
 });
 
 test('wrong shapes in settings do not break the guide', () => {
   const model = parseSettings(JSON.stringify({
-    v: 1, source: 'payload', usage: 'website', review: [null, { id: 'a' }, { id: 'b', label: 'B', skipped: -3, simplified: '7', items: 'x' }],
-    webhooks: 'two', plan: { objects: 10, freeLimit: 1000 }, otherLocales: { left: [] }, links: 'x', progress: { checked: ['b', 'gone'], kit: 'yes' },
+    v: 2, source: 'payload', usage: 'website',
+    review: [null, 'x', { label: 'No id' }, { id: 'type:b', label: 'B', skipped: -3, simplified: '7', unit: 7, skippedItems: 'x', reasons: [null, { kind: 'banana' }], skippedMore: -1 }],
+    webhooks: 'two', plan: { objects: 10, freeLimit: 1000 }, otherLocales: { left: [] }, links: 'x', progress: { checked: ['type:b', 'gone'], kit: 'yes' },
   }));
-  assert.deepEqual(model.review, [{ id: 'b', label: 'B', skipped: 0, simplified: 0, items: [] }]);
+  assert.deepEqual(model.review, [{ id: 'type:b', label: 'B', skipped: 0, simplified: 0, unit: 'item', items: [], more: 0 }]);
   assert.equal(model.webhooks, 0);
   assert.equal(model.plan, null);
   assert.equal(model.locales, null);
   assert.equal(model.audience, 'website');
-  assert.deepEqual(model.progress, { checked: ['b'], kit: false, switched: false, off: false, hidden: false, at: 0 });
+  assert.deepEqual(model.progress, { checked: ['type:b'], kit: false, switched: false, off: false, hidden: false, at: 0 });
 });
 
 test('the audience follows the answer about where the content is used', () => {
@@ -148,6 +148,83 @@ test('the audience follows the answer about where the content is used', () => {
   assert.equal(audience(['website', 'mobile_app']), 'both');
   assert.equal(audience(['other']), 'website');
   assert.equal(audience(undefined), 'website');
+});
+
+// ---------------------------------------------------------------- Reasons
+
+const rows = (group, source = 'contentful') =>
+  parseSettings(JSON.stringify({ v: 2, source, review: [{ id: 'type:post', label: 'Post', ...group }] })).review[0].items;
+const skippedText = (item, source) => rows({ skippedItems: [{ sourceId: 'x', issues: [], error: null, ...item }] }, source)[0].text;
+
+test('the example gives the sentences of step 8 of Migratiq', () => {
+  const [post, files, landing, banner, homepage] = parseSettings(JSON.stringify(example())).review;
+  assert.deepEqual(post.items[0], {
+    title: 'Entry',
+    code: 'post-broken',
+    name: '',
+    text: 'The value in readingMinutes doesn\u2019t match the field type. Correct readingMinutes in Contentful, then add this entry in Flotiq by hand.',
+  });
+  assert.deepEqual(post.items[2], {
+    title: '3 entries',
+    code: '',
+    name: '',
+    text: 'The link in author is empty, because its target is missing or unpublished. Set author in Flotiq once its target is there.',
+  });
+  assert.equal(files.label, 'Files');
+  assert.equal(files.items[0].text, 'We couldn\u2019t download the file. Check that it opens in Contentful, then upload it to Flotiq by hand.');
+  assert.equal(landing.items[0].text, 'Some formatting in body became plain text. Check the formatting of body in Flotiq.');
+  assert.equal(banner.items[0].text, 'experiment has no match in Flotiq and was left out. If you need experiment, add it to the type in Flotiq and fill it in by hand.');
+  assert.deepEqual([homepage.items[0].title, homepage.items[0].text], ['1 entry', 'layout.columns moved as JSON text. Check layout.columns in Flotiq.']);
+});
+
+test('a skipped type says why, and counts the entries that stayed behind with it', () => {
+  assert.equal(skippedText({ kind: 'type', entries: 5 }), 'You left it out before the transfer, together with its 5 entries. To move it later, start a new migration in Migratiq and choose only this type.');
+  assert.equal(skippedText({ kind: 'type', entries: 0 }), 'You left it out before the transfer. To move it later, start a new migration in Migratiq and choose only this type.');
+  assert.match(skippedText({ kind: 'type', entries: 1, error: 'TGT_TYPE_EXISTS' }), /already had a type with this name.*together with its 1 entry\. Start a new migration in Migratiq and give this type another name\./);
+  assert.match(skippedText({ kind: 'type', entries: 2, error: 'ITEM_INVALID' }), /^Flotiq refused this type, so it was skipped, together with its 2 entries\./);
+});
+
+test('skipped entries, files and webhooks get the advice for their error', () => {
+  assert.match(skippedText({ kind: 'entry', error: 'ITEM_TOO_LARGE' }, 'payload'), /^The entry is too large for Flotiq\. Shorten it in Payload/);
+  assert.match(skippedText({ kind: 'asset', error: 'ITEM_TOO_LARGE' }), /^The file is larger than your Flotiq plan allows\./);
+  assert.match(skippedText({ kind: 'entry', error: 'ITEM_BLOCKED' }), /^The firewall in front of Flotiq stopped this entry/);
+  assert.equal(skippedText({ kind: 'entry', error: 'ITEM_INVALID' }), 'Flotiq refused this entry. Add this entry in Flotiq by hand.');
+  assert.match(skippedText({ kind: 'asset', error: 'ITEM_INVALID' }), /^Flotiq refused this file\. Check that its name ends with an extension/);
+  assert.match(skippedText({ kind: 'webhook', error: 'SRC_NOT_FOUND' }, 'payload'), /^Payload didn\u2019t show this webhook during the transfer\./);
+  assert.match(skippedText({ kind: 'webhook', error: 'ITEM_INVALID' }), /^Its address or events don\u2019t fit Flotiq\. If you still need it, add it in Flotiq by hand\./);
+  const [webhook] = rows({ skippedItems: [{ kind: 'webhook', sourceId: 'hook-1', name: 'Rebuild the site', error: 'ITEM_INVALID', issues: [] }] });
+  assert.deepEqual([webhook.title, webhook.code, webhook.name], ['Webhook', 'hook-1', 'Rebuild the site']);
+});
+
+test('simplified rows count their items, and a type alone is named', () => {
+  const [refused, type, files] = rows({ reasons: [
+    { code: 'refused', fieldId: null, kind: 'entry', count: 2 },
+    { code: 'field_unsupported', fieldId: 'seo', kind: 'type', count: 1 },
+    { code: 'ref_missing', fieldId: null, kind: 'asset', count: 1200 },
+  ] });
+  assert.deepEqual([refused.title, refused.text], ['2 entries', 'Flotiq refused its links or its publication, so it may be unpublished or without links. Open it in Flotiq, check its links and publish it.']);
+  assert.deepEqual([type.title, type.code], ['Type', 'post']);
+  assert.deepEqual([files.title, files.text], ['1,200 files', 'The link in a field is empty, because its target is missing or unpublished. Set a field in Flotiq once its target is there.']);
+});
+
+test('a code this plugin does not know gets a general sentence, also when it is a name every object has', () => {
+  for (const code of ['brand_new', 'constructor', 'toString', '__proto__', '']) {
+    const [row] = rows({ reasons: [{ code, fieldId: 'body', kind: 'entry', count: 1 }] });
+    assert.equal(row.text, 'It moved in a simpler form. Check it in Flotiq.', code);
+  }
+  assert.equal(skippedText({ kind: 'entry', error: 'BRAND_NEW', issues: [{ code: 'constructor', fieldId: 'x' }] }), 'Flotiq refused this entry. Add this entry in Flotiq by hand.');
+  // A kind this plugin does not know is left out, and the counts of the group still show it
+  assert.deepEqual(rows({ skipped: 1, skippedItems: [{ kind: 'constructor', sourceId: 'x' }], reasons: [{ code: 'ref_missing', kind: 'toString' }] }), []);
+});
+
+test('groups of files and webhooks are named by the plugin, and a type without a label still shows', () => {
+  const labels = parseSettings(JSON.stringify({ v: 2, source: 'payload', review: [{ id: 'files', label: 'x' }, { id: 'webhooks' }, { id: 'type:post' }] })).review.map((group) => group.label);
+  assert.deepEqual(labels, ['Files', 'Webhooks', 'Entries']);
+});
+
+test('simplified items that are not all entries are called items', () => {
+  const settings = { ...example(), review: [{ id: 'files', skipped: 0, simplified: 2, unit: 'item', reasons: [{ code: 'refused', kind: 'asset', count: 2 }] }] };
+  assert.match(run(settings).root.textContent, /2 items were simplified\./);
 });
 
 // ---------------------------------------------------------------- Steps
@@ -198,7 +275,7 @@ test('ticking the last group finishes step 1, opens step 2 and saves it', async 
   boxes[0].checked = true;
   boxes[0].listeners.change();
   await tick();
-  assert.deepEqual(saved.at(-1).progress.checked, ['blogPost']);
+  assert.deepEqual(saved.at(-1).progress.checked, ['type:blogPost']);
   assert.match(root.textContent, /4 groups left/);
   // A ticked group folds
   assert.doesNotMatch(root.textContent, /post-broken/);
@@ -275,7 +352,7 @@ test('saved progress comes back, and a done step can be opened again', async () 
   boxes[1].checked = false;
   boxes[1].listeners.change();
   await tick();
-  assert.equal(saved.at(-1).progress.checked.includes('_media'), false);
+  assert.equal(saved.at(-1).progress.checked.includes('files'), false);
   assert.match(root.textContent, /1 group left/);
 });
 
@@ -291,9 +368,9 @@ test('progress goes to the plugin object in Flotiq, in the order it was made', a
   assert.equal(patched.length, 2);
   assert.equal(patched[0].id, PLUGIN.id);
   assert.deepEqual(Object.keys(patched[0].data), ['settings']);
-  assert.deepEqual(JSON.parse(patched[0].data.settings).progress.checked, ['blogPost']);
+  assert.deepEqual(JSON.parse(patched[0].data.settings).progress.checked, ['type:blogPost']);
   const last = JSON.parse(patched[1].data.settings);
-  assert.deepEqual(last.progress.checked, ['blogPost', '_media']);
+  assert.deepEqual(last.progress.checked, ['type:blogPost', 'files']);
   assert.equal(last.review.length, settings.review.length, 'the migration data stays in the settings');
 });
 
@@ -368,11 +445,13 @@ test('a hidden guide stays registered, but not visible', async () => {
 
 test('more than 50 rows in a group wait behind "Show more"', () => {
   const settings = example();
-  settings.review = [{ id: 'big', label: 'Big', skipped: 60, simplified: 0, items: Array.from({ length: 60 }, (_, i) => ({ title: 'Entry', code: `e-${i}`, text: 'Skipped.' })) }];
+  settings.review = [{ id: 'type:big', label: 'Big', skipped: 75, simplified: 0, skippedItems: Array.from({ length: 60 }, (_, i) => ({ kind: 'entry', sourceId: `e-${i}`, error: 'ITEM_INVALID', issues: [] })), skippedMore: 15 }];
   const { root } = run(settings);
   assert.equal(all(root, (el) => el.className === 'mq-mono').length, 50);
   button(root, 'Show 10 more').listeners.click();
   assert.equal(all(root, (el) => el.className === 'mq-mono').length, 60);
+  // Migratiq lists the first skipped items of a long group and counts the rest
+  assert.match(root.textContent, /15 more skipped items are not listed here/);
 });
 
 test('text from settings never goes in as HTML', () => {

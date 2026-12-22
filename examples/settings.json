@@ -1,89 +1,140 @@
 {
-  "v": 1,
+  "v": 2,
   "migrationId": "demo-0001",
-  "finishedAt": "2026-12-22T10:00:00Z",
+  "finishedAt": "2026-12-22T10:00:00.000Z",
   "source": "contentful",
   "spaceName": "My Space",
-  "usage": ["website"],
+  "usage": [
+    "website"
+  ],
   "review": [
     {
-      "id": "blogPost",
+      "id": "type:blogPost",
       "label": "Blog post",
       "skipped": 2,
       "simplified": 3,
-      "items": [
+      "unit": "entry",
+      "skippedItems": [
         {
-          "title": "Entry",
-          "code": "post-broken",
-          "text": "The value in readingMinutes doesn’t match the field type. Add this entry in Flotiq by hand.",
-          "url": "https://app.contentful.com/spaces/demo/entries/post-broken"
+          "kind": "entry",
+          "sourceId": "post-broken",
+          "error": "ITEM_INVALID",
+          "issues": [
+            {
+              "code": "value_invalid",
+              "fieldId": "readingMinutes"
+            }
+          ],
+          "name": null,
+          "entries": null
         },
         {
-          "title": "Entry",
-          "code": "post-old-import",
-          "text": "The value in readingMinutes doesn’t match the field type. Add this entry in Flotiq by hand.",
-          "url": "https://app.contentful.com/spaces/demo/entries/post-old-import"
-        },
+          "kind": "entry",
+          "sourceId": "post-old-import",
+          "error": "ITEM_INVALID",
+          "issues": [
+            {
+              "code": "value_invalid",
+              "fieldId": "readingMinutes"
+            }
+          ],
+          "name": null,
+          "entries": null
+        }
+      ],
+      "skippedMore": 0,
+      "reasons": [
         {
-          "title": "3 entries",
-          "text": "The link in author is empty, because its target is missing or unpublished. Set the author in Flotiq."
+          "code": "ref_missing",
+          "fieldId": "author",
+          "kind": "entry",
+          "count": 3
         }
       ]
     },
     {
-      "id": "_media",
-      "label": "Files",
+      "id": "files",
+      "label": null,
       "skipped": 1,
       "simplified": 0,
-      "items": [
+      "unit": "item",
+      "skippedItems": [
         {
-          "title": "File",
-          "code": "asset-team-photo",
-          "text": "We couldn’t download the file. Upload it to Flotiq by hand.",
-          "url": "https://app.contentful.com/spaces/demo/assets/asset-team-photo"
+          "kind": "asset",
+          "sourceId": "asset-team-photo",
+          "error": "ASSET_FETCH_FAILED",
+          "issues": [],
+          "name": null,
+          "entries": null
         }
-      ]
+      ],
+      "skippedMore": 0,
+      "reasons": []
     },
     {
-      "id": "landingPage",
+      "id": "type:landingPage",
       "label": "Landing page",
       "skipped": 0,
       "simplified": 18,
-      "items": [
+      "unit": "entry",
+      "skippedItems": [],
+      "skippedMore": 0,
+      "reasons": [
         {
-          "title": "18 entries",
-          "text": "Some formatting in body became plain text. Format it again in Flotiq where it matters."
+          "code": "rich_text_simplified",
+          "fieldId": "body",
+          "kind": "entry",
+          "count": 18
         }
       ]
     },
     {
-      "id": "promoBanner",
+      "id": "type:promoBanner",
       "label": "Promo banner",
       "skipped": 0,
       "simplified": 7,
-      "items": [
+      "unit": "entry",
+      "skippedItems": [],
+      "skippedMore": 0,
+      "reasons": [
         {
-          "title": "7 entries",
-          "text": "experiment was left out, because Flotiq has no field of this kind. Nothing to fix unless your website uses it."
+          "code": "field_unsupported",
+          "fieldId": "experiment",
+          "kind": "entry",
+          "count": 7
         }
       ]
     },
     {
-      "id": "homepage",
+      "id": "type:homepage",
       "label": "Homepage",
       "skipped": 0,
       "simplified": 1,
-      "items": [
+      "unit": "entry",
+      "skippedItems": [],
+      "skippedMore": 0,
+      "reasons": [
         {
-          "title": "1 entry",
-          "text": "layout.columns moved as JSON text. Your website has to read it as JSON."
+          "code": "field_as_json",
+          "fieldId": "layout.columns",
+          "kind": "entry",
+          "count": 1
         }
       ]
     }
   ],
   "webhooks": 2,
-  "plan": { "objects": 1240, "freeLimit": 1000 },
-  "otherLocales": { "moved": "en-US", "left": ["de-DE", "pl-PL"] },
+  "plan": {
+    "objects": 1240,
+    "freeLimit": 1000
+  },
+  "otherLocales": {
+    "moved": "en-US",
+    "left": [
+      "de-DE",
+      "pl-PL"
+    ]
+  },
   "links": {
     "kit": "https://migratiq.example.com/demo/ai-kit",
     "names": "https://migratiq.example.com/demo/names"
