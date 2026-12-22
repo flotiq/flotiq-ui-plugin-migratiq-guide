@@ -39,7 +39,7 @@ jobs:
           ls -la output
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Create artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: plugin-package
           path: output
