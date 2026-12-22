@@ -103,7 +103,7 @@ None of this is in the plugin documentation; it comes from trials in the product
 
 ## Not verified and open
 
-- **Script host.** Production loads plugins only from a few hosts, among them Flotiq's own plugin host and `localhost`. For the plugin to work for customers the script has to be served from the Flotiq plugin host. Then `url` in `plugin-manifest.json` changes.
+- **Script host.** Production loads plugins only from a few hosts, among them Flotiq's own plugin host and `localhost`. For the plugin to work for customers the script has to be served from the Flotiq plugin host. The registry there serves plugins as `https://plugins.flotiq.com/files/<id>/<version>/index.js` and puts that address into the manifest it gives out, so `url` in this repository stays local. On 22 December 2026 the registry didn't list this plugin; a release on GitHub alone doesn't add it.
 - **The plugin ID with a dot.** The trial used the ID `migratiq-guide`, also as the ID of the object. `flotiq.migratiq-guide` as an object ID, and the commands in "Loading the plugin", were not tried yet.
 - **The permission in the manifest.** Added after the trial, so not tried in the panel yet.
 - **Downloading the AI kit.** Everyone in the Space can see the address in `links.kit`. If the download needs a private link to the migration, it has to be decided whether such a link may sit in plugin settings. Without an address the plugin sends the user to the migration page in Migratiq and doesn't hold back the confirmation.

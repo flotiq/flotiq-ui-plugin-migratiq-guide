@@ -16,7 +16,7 @@
     id: 'flotiq.migratiq-guide',
     name: 'Migratiq Guide',
     description: 'Shows the steps left after a migration made with Migratiq on the dashboard of the Space.',
-    version: '0.2.0',
+    version: '0.2.1',
     // The plugin saves progress in its own settings object; the same entry is in plugin-manifest.json
     permissions: [{ type: 'CO', ctdName: '_plugin_settings', canUpdate: true }],
   };

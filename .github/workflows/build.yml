@@ -1,68 +1,47 @@
 name: Build & Release
 
-# Same result as in other Flotiq UI plugins: a release tagged with the version from
-# plugin-manifest.json, with one asset, <version>.tar.gz, that holds index.js and the manifest.
+permissions:
+  contents: write
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
   workflow_dispatch:
   pull_request:
 
-permissions:
-  contents: read
-
 jobs:
-  build:
+  build-release:
     runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.pack.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - name: Use Node.js 24.x
         uses: actions/setup-node@v4
         with:
           node-version: 24.x
+      # The plugin has no packages, so there is nothing to install before the tests and the build
       - run: node --test
       - run: node scripts/build.mjs
       - name: Create tar from built plugin
-        id: pack
         run: |
-          VERSION=$(jq -r '.version' dist/plugin-manifest.json)
+          BUILDFOLDER="dist"
+          MANIFEST="$BUILDFOLDER/plugin-manifest.json"
+          VERSION=$(jq '.version' $MANIFEST -r)
           echo "version=$VERSION"
-          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "The version in plugin-manifest.json must look like 1.2.3"
-            exit 1
-          fi
           mkdir -p output
-          tar -C dist -czf "output/$VERSION.tar.gz" .
+          tar -C $BUILDFOLDER -czf output/$VERSION.tar.gz .
           ls -la output
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> $GITHUB_ENV
       - name: Create artifact
         uses: actions/upload-artifact@v4
         with:
           name: plugin-package
           path: output
-
-  release:
-    needs: build
-    # Only this job may write to the repository, and it never runs code from a pull request
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: plugin-package
-          path: output
       - name: Release built plugin
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.build.outputs.version }}
-        run: |
-          if ! gh release view "$VERSION" > /dev/null 2>&1; then
-            gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes "See CHANGELOG.md."
-          fi
-          gh release upload "$VERSION" output/* --clobber
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: output/*
+          tag: ${{ env.version }}
+          overwrite: true
+          file_glob: true
+        if: github.ref == 'refs/heads/main'
