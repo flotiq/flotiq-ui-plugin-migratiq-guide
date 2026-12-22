@@ -369,5 +369,6 @@ test('the manifest matches the plugin', () => {
   assert.equal(manifest.id, PLUGIN.id);
   assert.equal(manifest.name, PLUGIN.name);
   assert.equal(manifest.version, PLUGIN.version);
+  assert.deepEqual(manifest.permissions, PLUGIN.permissions);
   assert.equal(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version, PLUGIN.version);
 });

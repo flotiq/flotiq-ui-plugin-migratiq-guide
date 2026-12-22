@@ -70,12 +70,18 @@ node --test
 
 The tests cover reading the settings, the order and locks of the steps, and what the buttons do, on a stand-in for the page. They don't open a browser.
 
+## Releases
+
+Every push to `main` runs the tests, builds `dist/` and attaches `<version>.tar.gz` to the GitHub release tagged with the version from `plugin-manifest.json`, the same way other Flotiq UI plugins do. The archive holds `index.js` and `plugin-manifest.json`.
+
+To release a new version, change the version in `plugin-manifest.json`, `package.json` and `src/index.js` (a test checks that they match) and add an entry to `CHANGELOG.md`. A push without a new version replaces the archive of the current release.
+
 ## What we learned about the panel
 
 None of this is in the plugin documentation; it comes from trials in the production panel.
 
 - **Dashboard section.** The panel reads `id`, `label`, `content` and `visible` from what the handler of `flotiq.dashboard.section::add` returns. `content` may be an HTML element. The panel prints `label` as a heading above the section.
-- **Saving settings.** `setPluginSettings` alone doesn't survive a page reload. `client['_plugin_settings'].patch(id, { settings })` does; it worked for the owner of the Space.
+- **Saving settings.** `setPluginSettings` alone doesn't survive a page reload. `client['_plugin_settings'].patch(id, { settings })` does; it worked for the owner of the Space, at that time without any entry in `permissions`. The manifest now asks for the right to update `_plugin_settings`, as the AI Integration plugin does.
 - **Hiding.** The panel remembers a section once it was on the dashboard. If the plugin then returns nothing for it, the panel shows "This plugin is disabled" with a button to remove the panel. So a hidden guide returns the section with `visible: false`. The panel takes it off only after a reload and keeps the heading until then, which is why one sentence and "Show it again" stay under it.
 - **Removing the plugin.** A user who had the section on the dashboard sees the same "plugin disabled" message after the plugin is removed from the Space.
 
@@ -85,6 +91,7 @@ None of this is in the plugin documentation; it comes from trials in the product
 - **Downloading the AI kit.** Everyone in the Space can see the address in `links.kit`. If the download needs a private link to the migration, it has to be decided whether such a link may sit in plugin settings. Without an address the plugin sends the user to the migration page in Migratiq and doesn't hold back the confirmation.
 - **Progress shared with Migratiq.** Ticks in the plugin and in the guide in Migratiq are separate for now.
 - **Saving progress as a regular user.** Not tried for a user of the Space without administrator rights.
+- **The permission in the manifest.** Added after the trial, so not tried in the panel yet.
 - **Bringing a hidden guide back.** After a reload there is no way to show it again other than installing the plugin anew.
 - **Dark mode.** The styles assume the class `dark` on the panel's page.
 - **A second migration into the same Space.** A new write replaces the settings together with the progress.

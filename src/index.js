@@ -12,7 +12,13 @@
 (function () {
   'use strict';
 
-  const PLUGIN = { id: 'migratiq-guide', name: 'Migratiq guide', version: '0.1.0', permissions: [] };
+  const PLUGIN = {
+    id: 'migratiq-guide',
+    name: 'Migratiq guide',
+    version: '0.1.0',
+    // The plugin saves progress in its own settings object; the same entry is in plugin-manifest.json
+    permissions: [{ type: 'CO', ctdName: '_plugin_settings', canUpdate: true }],
+  };
   const SETTINGS_VERSION = 1;
   // Internal type that holds the plugins of a Space; the plugin's own object has the plugin ID
   const SETTINGS_TYPE = '_plugin_settings';
