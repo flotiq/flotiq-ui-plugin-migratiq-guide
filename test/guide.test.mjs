@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { resolveObjectURL } from 'node:buffer';
+import { KIT_FILES, kitBlock, scriptBlock } from '../scripts/kit.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const example = () => JSON.parse(readFileSync(join(ROOT, 'examples', 'settings.json'), 'utf8'));
@@ -35,6 +37,9 @@ class El {
   focus() {
     page.focused = this;
   }
+  click() {
+    page.clicks.push(this);
+  }
   querySelector(selector) {
     const [, name, value] = /^\[([\w-]+)="([\w-]+)"\]$/.exec(selector);
     return all(this, (el) => el.attrs[name] === value)[0] || null;
@@ -47,7 +52,8 @@ class El {
   }
 }
 
-const page = { focused: null };
+/** `clicks`: links the script clicked by itself, which is how a page starts a download. */
+const page = { focused: null, clicks: [] };
 
 function all(el, match, found = []) {
   for (const child of el.children) {
@@ -74,7 +80,7 @@ Object.defineProperty(globalThis, 'localStorage', {
   value: { getItem: (key) => (local.has(key) ? local.get(key) : null), setItem: (key, value) => local.set(key, value) },
 });
 
-const { PLUGIN, parseSettings, stepsOf, isDone, isLocked, firstOpen, start } = createRequire(import.meta.url)('../plugins/index.js');
+const { PLUGIN, parseSettings, stepsOf, isDone, isLocked, firstOpen, start, kitFiles, zip, mappingText } = createRequire(import.meta.url)('../plugins/index.js');
 
 /** Starts the plugin the way the panel does and fires the dashboard event once. */
 function run(settings, { saveFails = false, patchFails = false, noClient = false } = {}) {
@@ -126,6 +132,122 @@ test('links that are not https are dropped', () => {
   settings.links.names = 'http://migratiq.example.com/names';
   const model = parseSettings(JSON.stringify(settings));
   assert.deepEqual(model.links, { kit: '', names: '' });
+});
+
+// ---------------------------------------------------------------- AI kit
+
+const MAPPING = {
+  migratiqMapping: 1,
+  source: { cms: 'contentful' },
+  types: [{ source: 'blogPost', label: 'Wpis na bloga', flotiq: 'blog_post', singleton: false, fields: [{ source: 'title', flotiq: 'title', shape: 'text', sourceMany: false }], notes: [] }],
+  skippedTypes: [],
+  skippedFiles: 0,
+};
+
+/** Reads a ZIP with stored files back, checking every size and checksum on the way. */
+function unzip(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const text = new TextDecoder('utf-8', { fatal: true });
+  const files = {};
+  let at = 0;
+  while (view.getUint32(at, true) === 0x04034b50) {
+    assert.equal(view.getUint16(at + 8, true), 0, 'stored, not compressed');
+    const size = view.getUint32(at + 18, true);
+    assert.equal(view.getUint32(at + 22, true), size);
+    const nameLength = view.getUint16(at + 26, true);
+    const name = text.decode(bytes.subarray(at + 30, at + 30 + nameLength));
+    const data = bytes.subarray(at + 30 + nameLength, at + 30 + nameLength + size);
+    assert.equal(view.getUint32(at + 14, true), crcOf(data), `checksum of ${name}`);
+    files[name] = text.decode(data);
+    at += 30 + nameLength + size;
+  }
+  // The central directory lists the same number of files, and the end record points at it
+  let listed = 0;
+  const directory = at;
+  while (view.getUint32(at, true) === 0x02014b50) {
+    at += 46 + view.getUint16(at + 28, true);
+    listed += 1;
+  }
+  assert.equal(view.getUint32(at, true), 0x06054b50);
+  assert.equal(view.getUint16(at + 10, true), listed);
+  assert.equal(view.getUint32(at + 16, true), directory);
+  assert.equal(at + 22, bytes.length);
+  assert.equal(listed, Object.keys(files).length);
+  return files;
+}
+
+/** CRC-32 computed apart from the plugin, bit by bit. */
+function crcOf(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+test('the skill in the script is the one in kit/', async () => {
+  assert.equal(await scriptBlock(), await kitBlock(), 'run: node scripts/kit.mjs');
+});
+
+test('the kit is an archive with the skill and the mapping.json of this migration', () => {
+  const files = unzip(zip(kitFiles(MAPPING), new Date(2026, 11, 22, 10, 0, 0)));
+  assert.deepEqual(Object.keys(files), [...KIT_FILES.map((file) => `migratiq-kit/${file}`), 'migratiq-kit/mapping.json']);
+  for (const file of KIT_FILES) {
+    assert.equal(files[`migratiq-kit/${file}`], readFileSync(join(ROOT, 'kit', file), 'utf8').replace(/\r\n/g, '\n'));
+  }
+  assert.match(files['migratiq-kit/SKILL.md'], /^---\nname: /);
+  // The same text as the file Migratiq gives for download, Polish letters included
+  assert.equal(files['migratiq-kit/mapping.json'], `${JSON.stringify(MAPPING, null, 2)}\n`);
+  assert.equal(mappingText(MAPPING), files['migratiq-kit/mapping.json']);
+});
+
+test('only a mapping.json in the version the skill describes is taken', () => {
+  const mappingOf = (mapping) => parseSettings(JSON.stringify({ ...example(), mapping })).mapping;
+  assert.deepEqual(mappingOf(MAPPING), MAPPING);
+  for (const other of [undefined, null, 'text', [], {}, { ...MAPPING, migratiqMapping: 2 }]) assert.equal(mappingOf(other), null);
+});
+
+test('step 2 puts the kit together on the page and holds the confirmation until it is downloaded', async () => {
+  page.clicks.length = 0;
+  const { root, saved } = run({ ...example(), review: [], links: {}, mapping: MAPPING });
+  assert.equal(button(root, 'My website reads from Flotiq').disabled, true);
+  assert.match(root.textContent, /Download the AI kit first/);
+  const download = button(root, 'Download the AI kit');
+  assert.equal(download.tag, 'button');
+  download.listeners.click();
+
+  assert.equal(page.clicks.length, 1);
+  assert.equal(page.clicks[0].attrs.download, 'migratiq-kit.zip');
+  const blob = resolveObjectURL(page.clicks[0].attrs.href);
+  assert.equal(blob.type, 'application/zip');
+  const files = unzip(new Uint8Array(await blob.arrayBuffer()));
+  assert.equal(files['migratiq-kit/mapping.json'], mappingText(MAPPING));
+  assert.equal(Object.keys(files).length, KIT_FILES.length + 1);
+
+  assert.equal(saved.at(-1).progress.kit, true);
+  // The mapping stays in the settings when the progress is saved
+  assert.deepEqual(saved.at(-1).mapping, MAPPING);
+  assert.equal(button(root, 'My website reads from Flotiq').disabled, false);
+  assert.ok(button(root, 'Download the kit again'));
+  // Nothing on the page leads back to Migratiq
+  assert.equal(all(root, (el) => el.tag === 'a').length, 0);
+});
+
+test('only a mobile app: the list of names is the mapping.json alone', async () => {
+  page.clicks.length = 0;
+  const { root } = run({ ...example(), review: [], usage: ['mobile_app'], links: {}, mapping: MAPPING });
+  button(root, 'Download the list of names').listeners.click();
+  assert.equal(page.clicks[0].attrs.download, 'mapping.json');
+  const blob = resolveObjectURL(page.clicks[0].attrs.href);
+  assert.equal(blob.type, 'application/json');
+  assert.equal(await blob.text(), mappingText(MAPPING));
+});
+
+test('without a mapping.json the kit stays in Migratiq', () => {
+  const { root } = run({ ...example(), review: [], links: {}, mapping: { ...MAPPING, migratiqMapping: 2 } });
+  assert.match(root.textContent, /Download the AI kit from your migration page in Migratiq/);
+  assert.equal(button(root, 'My website reads from Flotiq').disabled, false);
 });
 
 test('wrong shapes in settings do not break the guide', () => {

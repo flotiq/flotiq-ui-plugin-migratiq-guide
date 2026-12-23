@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0]
+
+### Added
+
+- The AI kit can be downloaded in step 2 without going back to Migratiq. Migratiq writes `mapping.json` of the migration into the settings as `mapping`, and the plugin packs it with its own copy of the skill into `migratiq-kit.zip`. A migration used only in a mobile app gets `mapping.json` alone
+- `scripts/kit.mjs` copies the skill from the Migratiq repo into `kit/` and into the script
+
+### Changed
+
+- A version is released once. A push to `main` without a new version no longer replaces the archive of the current release
+- The workflow only reads the repository, except the release job on `main`, and its actions are pinned to commits
+
 ## [0.3.0]
 
 ### Changed

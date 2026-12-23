@@ -1,7 +1,8 @@
 name: Build & Release
 
+# A run can only read the repository. The release job below is the one place that asks for more.
 permissions:
-  contents: write
+  contents: read
 
 on:
   push:
@@ -9,39 +10,80 @@ on:
   workflow_dispatch:
   pull_request:
 
+# Actions are pinned to a commit, so a moved tag cannot change what runs here.
+# The version in the comment is the tag that commit had when it was pinned.
 jobs:
-  build-release:
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The tests and the build need no access to GitHub
+          persist-credentials: false
       - name: Use Node.js 24.x
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.x
       # The plugin has no packages, so there is nothing to install before the tests and the build
       - run: node --test
       - run: node scripts/build.mjs
       - name: Create tar from built plugin
+        id: pack
         run: |
           BUILDFOLDER="dist"
           MANIFEST="$BUILDFOLDER/plugin-manifest.json"
-          VERSION=$(jq '.version' $MANIFEST -r)
+          VERSION=$(jq '.version' "$MANIFEST" -r)
           echo "version=$VERSION"
+          # The version becomes the tag and the file name of the release
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version in plugin-manifest.json must look like 1.2.3"
+            exit 1
+          fi
           mkdir -p output
-          tar -C $BUILDFOLDER -czf output/$VERSION.tar.gz .
+          tar -C "$BUILDFOLDER" -czf "output/$VERSION.tar.gz" .
           ls -la output
-          echo "version=$VERSION" >> $GITHUB_ENV
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Create artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: plugin-package
           path: output
-      - name: Release built plugin
-        uses: svenstaro/upload-release-action@v2
+          if-no-files-found: error
+
+  # Checks out nothing and runs no script of the repository: it takes the archive the build made and hands it to GitHub.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: output/*
-          tag: ${{ env.version }}
-          overwrite: true
-          file_glob: true
-        if: github.ref == 'refs/heads/main'
+          name: plugin-package
+          path: output
+      # A released version is never replaced: Spaces load the script of the version they were given
+      - name: Check whether this version is released
+        id: released
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            echo "Release $VERSION is already there and stays as it is. Change the version to release again."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      # The same action as in other Flotiq plugins, so the release reaches the plugin registry the same way
+      - name: Release built plugin
+        if: steps.released.outputs.exists == 'false'
+        uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # 2.11.5
+        with:
+          repo_token: ${{ github.token }}
+          file: output/${{ needs.build.outputs.version }}.tar.gz
+          tag: ${{ needs.build.outputs.version }}
+          overwrite: false
