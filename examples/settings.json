@@ -11,6 +11,7 @@
     {
       "id": "type:blogPost",
       "label": "Blog post",
+      "targetType": "blog_post",
       "skipped": 2,
       "simplified": 3,
       "unit": "entry",
@@ -48,13 +49,28 @@
           "code": "ref_missing",
           "fieldId": "author",
           "kind": "entry",
-          "count": 3
+          "count": 3,
+          "items": [
+            {
+              "sourceId": "post-summer-sale",
+              "targetId": "blog_post-post-summer-sale"
+            },
+            {
+              "sourceId": "post-team-update",
+              "targetId": "blog_post-post-team-update"
+            },
+            {
+              "sourceId": "post-roadmap",
+              "targetId": "blog_post-post-roadmap"
+            }
+          ]
         }
       ]
     },
     {
       "id": "files",
       "label": null,
+      "targetType": null,
       "skipped": 1,
       "simplified": 0,
       "unit": "item",
@@ -74,6 +90,7 @@
     {
       "id": "type:landingPage",
       "label": "Landing page",
+      "targetType": "landing_page",
       "skipped": 0,
       "simplified": 18,
       "unit": "entry",
@@ -84,13 +101,100 @@
           "code": "rich_text_simplified",
           "fieldId": "body",
           "kind": "entry",
-          "count": 18
+          "count": 18,
+          "items": [
+            {
+              "sourceId": "landing-01",
+              "targetId": "landing_page-landing-01"
+            },
+            {
+              "sourceId": "landing-02",
+              "targetId": "landing_page-landing-02"
+            },
+            {
+              "sourceId": "landing-03",
+              "targetId": "landing_page-landing-03"
+            },
+            {
+              "sourceId": "landing-04",
+              "targetId": "landing_page-landing-04"
+            },
+            {
+              "sourceId": "landing-05",
+              "targetId": "landing_page-landing-05"
+            },
+            {
+              "sourceId": "landing-06",
+              "targetId": "landing_page-landing-06"
+            },
+            {
+              "sourceId": "landing-07",
+              "targetId": "landing_page-landing-07"
+            },
+            {
+              "sourceId": "landing-08",
+              "targetId": "landing_page-landing-08"
+            },
+            {
+              "sourceId": "landing-09",
+              "targetId": "landing_page-landing-09"
+            },
+            {
+              "sourceId": "landing-10",
+              "targetId": "landing_page-landing-10"
+            },
+            {
+              "sourceId": "landing-11",
+              "targetId": "landing_page-landing-11"
+            },
+            {
+              "sourceId": "landing-12",
+              "targetId": "landing_page-landing-12"
+            },
+            {
+              "sourceId": "landing-13",
+              "targetId": "landing_page-landing-13"
+            },
+            {
+              "sourceId": "landing-14",
+              "targetId": "landing_page-landing-14"
+            },
+            {
+              "sourceId": "landing-15",
+              "targetId": "landing_page-landing-15"
+            },
+            {
+              "sourceId": "landing-16",
+              "targetId": "landing_page-landing-16"
+            },
+            {
+              "sourceId": "landing-17",
+              "targetId": "landing_page-landing-17"
+            },
+            {
+              "sourceId": "landing-18",
+              "targetId": "landing_page-landing-18"
+            }
+          ]
+        },
+        {
+          "code": "refused",
+          "fieldId": null,
+          "kind": "entry",
+          "count": 1,
+          "items": [
+            {
+              "sourceId": "landing-03",
+              "targetId": "landing_page-landing-03"
+            }
+          ]
         }
       ]
     },
     {
       "id": "type:promoBanner",
       "label": "Promo banner",
+      "targetType": "promo_banner",
       "skipped": 0,
       "simplified": 7,
       "unit": "entry",
@@ -101,13 +205,44 @@
           "code": "field_unsupported",
           "fieldId": "experiment",
           "kind": "entry",
-          "count": 7
+          "count": 7,
+          "items": [
+            {
+              "sourceId": "banner-1",
+              "targetId": "promo_banner-banner-1"
+            },
+            {
+              "sourceId": "banner-2",
+              "targetId": "promo_banner-banner-2"
+            },
+            {
+              "sourceId": "banner-3",
+              "targetId": "promo_banner-banner-3"
+            },
+            {
+              "sourceId": "banner-4",
+              "targetId": "promo_banner-banner-4"
+            },
+            {
+              "sourceId": "banner-5",
+              "targetId": "promo_banner-banner-5"
+            },
+            {
+              "sourceId": "banner-6",
+              "targetId": "promo_banner-banner-6"
+            },
+            {
+              "sourceId": "banner-7",
+              "targetId": "promo_banner-banner-7"
+            }
+          ]
         }
       ]
     },
     {
       "id": "type:homepage",
       "label": "Homepage",
+      "targetType": "homepage",
       "skipped": 0,
       "simplified": 1,
       "unit": "entry",
@@ -118,7 +253,13 @@
           "code": "field_as_json",
           "fieldId": "layout.columns",
           "kind": "entry",
-          "count": 1
+          "count": 1,
+          "items": [
+            {
+              "sourceId": "homepage",
+              "targetId": "homepage-homepage"
+            }
+          ]
         }
       ]
     }

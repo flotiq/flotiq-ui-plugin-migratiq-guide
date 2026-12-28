@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0]
+
+### Added
+
+- Step 1 lists simplified entries one by one below their reason, as the guide in Migratiq does: each with its own box and the link "Edit in Flotiq", which opens the object in the Space the panel shows. Migratiq writes them into format 2 as `items` of a reason and `targetType` of a group
+- Skipped items have their own boxes too. The box of a group ticks the whole group, and shows when only some of its items are ticked
+- A counter of checked items, in the header of the step and below the list
+- The sentence for a field the firewall in front of Flotiq stopped (`field_blocked`)
+
+### Changed
+
+- The look follows the mockup of the guide in Migratiq: items are apart by lines, with more room between groups, steps and blocks of text, and the content is no wider than 1120 px
+- A row says what happened to the item: "Skipped entry", "Simplified type", "3 simplified entries". IDs stand in a box of their own, so an ID that is a number doesn't read as a count
+- The guide has no border of its own, because the panel draws the card of a dashboard section
+- Settings without the new fields still work: the list has a row for each reason with its count, and such a group is ticked off as a whole
+- "Show more" adds 50 items at a time
+- Ticks made while a write to Flotiq is on its way are sent together in the next one
+
+### Fixed
+
+- Space above the title, the lead and the list of steps was never applied: a reset of margins in the stylesheet won over it
+
 ## [0.4.0]
 
 ### Added

@@ -3,7 +3,7 @@
  * a migration made with Migratiq. It follows the mockup of the guide in the Migratiq repo (UX.7).
  *
  * The plugin detects nothing by itself. Migratiq writes the plugin into the Space after a migration
- * and puts what to show into the plugin settings, as JSON text (see README, "Migration data").
+ * and puts what to show into the plugin settings, as JSON text (an example is in examples/settings.json).
  * Without valid settings the plugin adds nothing to the dashboard.
  *
  * One plain script, no build step and no packages. Text from settings goes in through textContent
@@ -17,7 +17,7 @@
     id: 'flotiq.migratiq-guide',
     name: 'Migratiq Guide',
     description: 'Shows the steps left after a migration made with Migratiq on the dashboard of the Space.',
-    version: '0.4.0',
+    version: '0.5.0',
     // The plugin saves progress in its own settings object; the same entry is in plugin-manifest.json
     permissions: [{ type: 'CO', ctdName: '_plugin_settings', canUpdate: true }],
   };
@@ -25,7 +25,7 @@
   // Internal type that holds the plugins of a Space; the plugin's own object has the plugin ID
   const SETTINGS_TYPE = '_plugin_settings';
   const SOURCES = { contentful: 'Contentful', payload: 'Payload' };
-  // Rows shown in one group before "Show more", as in step 8 of Migratiq
+  // Items of one group shown at first; "Show more" adds as many again, as in the guide in Migratiq
   const SHOWN = 50;
 
   // ---------------------------------------------------------------- AI kit
@@ -178,6 +178,38 @@
     }
   }
 
+  // ---------------------------------------------------------------- Items
+
+  /** A part of an address or of a tick. IDs come from the settings, so one that cannot be encoded gives nothing. */
+  function part(text) {
+    try {
+      return encodeURIComponent(text);
+    } catch {
+      return '';
+    }
+  }
+
+  /** An entry goes with its type, and the group of a type is named after it. */
+  const typeOf = (groupId) => (groupId.startsWith('type:') ? groupId.slice('type:'.length) : '');
+
+  /**
+   * The tick of one item, the same text as in the guide in Migratiq (`guideItemOf` there). Two types can
+   * have an entry with the same ID, as in Payload, so the type of an entry is a part of it.
+   */
+  const tickOf = (kind, typeId, sourceId) => `item:${kind}:${part(kind === 'entry' ? typeId : '')}:${part(sourceId)}`;
+
+  /**
+   * The page of the panel where an object is edited. The plugin runs inside the panel, whose address has
+   * the short name of the Space (/s/<name>/…), so the link stays in the Space the user is looking at.
+   * Without that name `__default` opens the Space used last. Empty when the settings don't say where it is.
+   */
+  function editLink(type, id) {
+    const [typeName, objectId] = [part(type), part(id)];
+    if (!typeName || !objectId) return '';
+    const found = typeof location === 'object' && location ? /^\/s\/([^/]+)\//.exec(`${location.pathname}/`) : null;
+    return `/s/${found ? found[1] : '__default'}/content-type-objects/edit/${typeName}/${objectId}`;
+  }
+
   // ---------------------------------------------------------------- Reasons
 
   // Migratiq writes codes, never sentences. The sentences below are a copy of the ones in step 8 of
@@ -190,6 +222,8 @@
     field_as_json: (f) => `${f} moved as JSON text`,
     rich_text_simplified: (f) => `Some formatting in ${f} became plain text`,
     value_invalid: (f) => `The value in ${f} doesn\u2019t match the field type`,
+    // The firewall in front of the Flotiq API stopped the field, so the entry was saved without it
+    field_blocked: (f) => `${f} was left out, because it contains text such as \${\u2026} or {{\u2026}}, which the firewall in front of Flotiq stops`,
   };
   /** For an item that is in Flotiq, but not as it was. */
   const ISSUE_HINT = {
@@ -198,14 +232,21 @@
     field_as_json: (f) => `Check ${f} in Flotiq`,
     rich_text_simplified: (f) => `Check the formatting of ${f} in Flotiq`,
     value_invalid: (f) => `Fill in ${f} in Flotiq by hand`,
+    field_blocked: (f) => `If you need ${f}, fill it in Flotiq by hand, with that text rewritten, for example without the braces`,
   };
   /** In Flotiq, but its links or its publication were refused. */
   const REFUSED = { reason: 'Flotiq refused its links or its publication, so it may be unpublished or without links', hint: 'Open it in Flotiq, check its links and publish it' };
   /** A code newer than this plugin. */
   const UNKNOWN = { reason: 'It moved in a simpler form', hint: 'Check it in Flotiq' };
-  const KIND_LABELS = { type: 'Type', entry: 'Entry', asset: 'File', webhook: 'Webhook' };
   const KIND_NAMES = { type: 'type', entry: 'entry', asset: 'file', webhook: 'webhook' };
-  const COUNTED = { type: ['type', 'types'], entry: ['entry', 'entries'], asset: ['file', 'files'], webhook: ['webhook', 'webhooks'] };
+  // A row starts with what happened to the item. An ID alone doesn't say it: in Payload it is a number,
+  // and "Entry 1" next to "1 entry" told nobody which was which.
+  const SIMPLIFIED = {
+    type: ['simplified type', 'simplified types'],
+    entry: ['simplified entry', 'simplified entries'],
+    asset: ['simplified file', 'simplified files'],
+    webhook: ['simplified webhook', 'simplified webhooks'],
+  };
 
   // Codes come from the settings, so they are looked up as own keys only
   const known = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
@@ -261,29 +302,56 @@
     }
   }
 
-  /** Every skipped item has its own row, because each one has to be found and fixed. */
-  function skippedRow(raw, cms) {
+  /** The kind of an item or of a reason; empty for one this plugin does not know. */
+  function kindOf(raw) {
     const kind = str(raw && raw.kind, 20);
-    if (!known(KIND_LABELS, kind)) return null;
-    const { reasons, hint } = explainSkipped({ kind, error: str(raw.error, 40), issues: list(raw.issues).map(issueOf), entries: count(raw.entries) }, cms);
-    return { title: KIND_LABELS[kind], code: str(raw.sourceId, 120), name: str(raw.name, 120), text: `${sentences(reasons)} ${hint}.` };
+    return known(KIND_NAMES, kind) ? kind : '';
   }
 
-  /** Simplified items share a row for each reason, with the number of items it concerns. */
-  function simplifiedRow(raw, groupId) {
-    const kind = str(raw && raw.kind, 20);
-    if (!known(KIND_LABELS, kind)) return null;
+  /** Every skipped item has its own row and its own tick, because each one has to be found and fixed. */
+  function skippedRow(raw, cms, typeId) {
+    const kind = kindOf(raw);
+    if (!kind) return null;
+    const sourceId = str(raw.sourceId, 120);
+    const { reasons, hint } = explainSkipped({ kind, error: str(raw.error, 40), issues: list(raw.issues).map(issueOf), entries: count(raw.entries) }, cms);
+    return {
+      title: `Skipped ${KIND_NAMES[kind]}`,
+      code: sourceId,
+      name: str(raw.name, 120),
+      text: `${sentences(reasons)} ${hint}.`,
+      tick: sourceId ? tickOf(kind, typeId, sourceId) : '',
+      entries: [],
+    };
+  }
+
+  /**
+   * Simplified items share a row for each reason, with the number of items it concerns. Below it are the
+   * items Migratiq listed, each with its own tick and the page where it is edited. An item with two
+   * reasons is under both, with the same tick. Settings written before 0.5.0 list none.
+   */
+  function simplifiedRow(raw, typeId, targetType, typeAlone) {
+    const kind = kindOf(raw);
+    if (!kind) return null;
     const issue = issueOf(raw);
     const { reason, hint } = issue.code === 'refused'
       ? REFUSED
       : known(ISSUE_REASON, issue.code) ? { reason: ISSUE_REASON[issue.code](issue.field), hint: ISSUE_HINT[issue.code](issue.field) } : UNKNOWN;
     // A type has a row of its own only when none of its entries shares the reason
     const alone = kind === 'type';
+    const entries = alone ? [] : list(raw.items)
+      .map((one) => {
+        const id = str(one && one.sourceId, 120);
+        return id ? { tick: tickOf(kind, typeId, id), id, link: editLink(targetType, str(one.targetId, 200)) } : null;
+      })
+      .filter(Boolean);
     return {
-      title: alone ? KIND_LABELS.type : plural(count(raw.count) || 1, ...COUNTED[kind]),
-      code: alone && groupId.startsWith('type:') ? groupId.slice('type:'.length) : '',
+      title: alone ? 'Simplified type' : plural(Math.max(count(raw.count) || 1, entries.length), ...SIMPLIFIED[kind]),
+      code: alone ? typeId : '',
       name: '',
       text: `${reason}. ${hint}.`,
+      // Entries carry the problems of their type, so it is ticked off on its own only when none stands for it
+      tick: alone && typeAlone && typeId ? tickOf('type', '', typeId) : '',
+      entries,
     };
   }
 
@@ -302,22 +370,36 @@
       .filter((group) => group && typeof group === 'object')
       .map((group) => {
         const id = str(group.id, 120);
+        const typeId = typeOf(id);
+        const reasons = list(group.reasons);
+        const typeAlone = !reasons.some((reason) => kindOf(reason) && kindOf(reason) !== 'type');
+        const rows = [
+          ...list(group.skippedItems).map((item) => skippedRow(item, SOURCES[raw.source], typeId)),
+          ...reasons.map((reason) => simplifiedRow(reason, typeId, str(group.targetType, 120), typeAlone)),
+        ].filter(Boolean);
+        const ticks = [...new Set(rows.flatMap((row) => [row.tick, ...row.entries.map((entry) => entry.tick)]).filter(Boolean))];
+        const skipped = count(group.skipped);
+        const simplified = count(group.simplified);
+        const size = Math.max(skipped + simplified, ticks.length);
         return {
           id,
           label: id === 'files' ? 'Files' : id === 'webhooks' ? 'Webhooks' : str(group.label, 120) || 'Entries',
-          skipped: count(group.skipped),
-          simplified: count(group.simplified),
+          skipped,
+          simplified,
           // What `simplified` counts: entries only, or anything else too
           unit: group.unit === 'entry' ? 'entry' : 'item',
-          items: [
-            ...list(group.skippedItems).map((item) => skippedRow(item, SOURCES[raw.source])),
-            ...list(group.reasons).map((reason) => simplifiedRow(reason, id)),
-          ].filter(Boolean),
-          // Skipped items past the ones Migratiq listed
-          more: count(group.skippedMore),
+          rows,
+          // Every tick of the group once, also of the items below "Show more"
+          ticks,
+          // How many items the group has, for the counter
+          size,
+          // Items without a tick of their own: past the ones Migratiq listed, or every simplified one in
+          // settings written before 0.5.0. With any of them the group is ticked off only as a whole.
+          unlisted: size - ticks.length,
         };
       })
       .filter((group) => group.id);
+    const ticks = new Set(review.flatMap((group) => group.ticks));
 
     const usage = list(raw.usage).filter((entry) => typeof entry === 'string');
     const mobile = usage.includes('mobile_app');
@@ -347,7 +429,9 @@
       links: { kit: safeUrl(links.kit), names: safeUrl(links.names) },
       mapping,
       progress: {
+        // Groups ticked off as a whole, and items ticked off one by one
         checked: list(progress.checked).filter((id) => review.some((group) => group.id === id)),
+        items: [...new Set(list(progress.items).filter((tick) => ticks.has(tick)))],
         kit: progress.kit === true,
         switched: progress.switched === true,
         off: progress.off === true,
@@ -361,8 +445,47 @@
   /** Step 1 exists only when something was simplified or skipped. */
   const stepsOf = (model) => (model.review.length ? ['check', 'switch', 'off'] : ['switch', 'off']);
 
+  const tickedOf = (model) => new Set(model.progress.items);
+
+  /** A group is ticked off as a whole, or item by item when every item of it has a tick of its own. */
+  function groupDone(model, group, single = tickedOf(model)) {
+    if (model.progress.checked.includes(group.id)) return true;
+    return group.unlisted === 0 && group.ticks.length > 0 && group.ticks.every((tick) => single.has(tick));
+  }
+
+  /** How many items need a look, and how many are ticked off: one by one, or with their whole group. */
+  function checkCounts(model) {
+    const single = tickedOf(model);
+    let all = 0;
+    let done = 0;
+    for (const group of model.review) {
+      all += group.size;
+      done += groupDone(model, group, single) ? group.size : group.ticks.filter((tick) => single.has(tick)).length;
+    }
+    return { all, done };
+  }
+
+  /**
+   * The first `shown` items of a group, row by row, and how many are left for "Show more". A row of entries
+   * may be cut in the middle: `entries` says how many of them fit.
+   */
+  function shownRows(rows, shown) {
+    const sizeOf = (row) => row.entries.length || 1;
+    const fit = [];
+    let left = shown;
+    for (const row of rows) {
+      if (left <= 0) break;
+      fit.push({ row, entries: Math.min(left, row.entries.length) });
+      left -= sizeOf(row);
+    }
+    return { rows: fit, hidden: Math.max(0, rows.reduce((total, row) => total + sizeOf(row), 0) - shown) };
+  }
+
   function isDone(model, step) {
-    if (step === 'check') return model.review.every((group) => model.progress.checked.includes(group.id));
+    if (step === 'check') {
+      const single = tickedOf(model);
+      return model.review.every((group) => groupDone(model, group, single));
+    }
     return step === 'switch' ? model.progress.switched : model.progress.off;
   }
 
@@ -383,7 +506,7 @@
       if (value === null || value === undefined || value === false) continue;
       if (key === 'class') element.className = value;
       else if (key.startsWith('on')) element.addEventListener(key.slice(2), value);
-      else if (key === 'checked' || key === 'disabled') element[key] = true;
+      else if (key === 'checked' || key === 'disabled' || key === 'indeterminate') element[key] = true;
       else element.setAttribute(key, value === true ? '' : value);
     }
     for (const child of children.flat(Infinity)) {
@@ -395,47 +518,54 @@
   const STYLE_ID = 'migratiq-guide-style';
   const STYLE = `
 .mq-guide{--mq-blue:#1c70e8;--mq-ink:#101828;--mq-body:#364153;--mq-muted:#4a5565;--mq-line:#dfe8f5;--mq-tint:#e7f1fe;--mq-bg:#fff;--mq-warn:#fef9c3;--mq-warn-ink:#713f12;--mq-no:#fee4e2;--mq-no-ink:#912018;
-  background:var(--mq-bg);color:var(--mq-body);border:1px solid var(--mq-line);border-radius:12px;padding:24px;font:15px/1.5 Inter,"Segoe UI",system-ui,sans-serif;text-align:left}
+  background:var(--mq-bg);color:var(--mq-body);border-radius:12px;padding:28px 32px 32px;font:15px/1.6 Inter,"Segoe UI",system-ui,sans-serif;text-align:left}
 .dark .mq-guide{--mq-ink:#f3f6fb;--mq-body:#d5dbe6;--mq-muted:#a6b0c0;--mq-line:#33415a;--mq-tint:#1b2a44;--mq-bg:#111a2b;--mq-warn:#4a3b0a;--mq-warn-ink:#fde68a;--mq-no:#4a1512;--mq-no-ink:#fecaca}
 .mq-guide *{box-sizing:border-box}
-.mq-guide h2,.mq-guide h3,.mq-guide h4,.mq-guide p,.mq-guide ol,.mq-guide ul{margin:0;padding:0}
-.mq-guide ol,.mq-guide ul{list-style:none}
+.mq-guide>*{max-width:1120px}
+.mq-guide :where(h2,h3,h4,p,ol,ul){margin:0;padding:0;list-style:none}
 .mq-count{font-size:13px;font-weight:600;color:var(--mq-muted)}
-.mq-title{font-size:22px;line-height:1.25;font-weight:700;color:var(--mq-ink);margin-top:4px}
-.mq-lead{margin-top:6px;max-width:90ch}
-.mq-msg{margin-top:16px;padding:12px 14px;border-radius:8px;background:var(--mq-warn);color:var(--mq-warn-ink);display:grid;gap:2px}
-.mq-steps{margin-top:20px;counter-reset:mq}
+.mq-title{font-size:22px;line-height:1.25;font-weight:700;color:var(--mq-ink);margin-top:6px}
+.mq-lead{margin-top:10px;max-width:90ch}
+.mq-msg{margin-top:20px;padding:14px 16px;border-radius:8px;background:var(--mq-warn);color:var(--mq-warn-ink);display:grid;gap:2px}
+.mq-steps{margin-top:28px;counter-reset:mq}
 .mq-step{counter-increment:mq;border-top:1px solid var(--mq-line)}
 .mq-step:last-child{border-bottom:1px solid var(--mq-line)}
-.mq-head{display:flex;align-items:center;gap:12px;width:100%;padding:14px 0;border:0;background:none;font:inherit;font-size:17px;font-weight:600;color:var(--mq-ink);text-align:left;cursor:pointer}
+.mq-head{display:flex;align-items:center;gap:12px;width:100%;padding:20px 0;border:0;background:none;font:inherit;font-size:17px;font-weight:600;color:var(--mq-ink);text-align:left;cursor:pointer}
 .mq-head[disabled]{color:var(--mq-muted);cursor:default}
 .mq-head::before{content:counter(mq);flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;background:var(--mq-tint);color:var(--mq-blue)}
 .mq-done>.mq-row>.mq-head::before{content:"\\2713";background:var(--mq-blue);color:#fff}
 .mq-head small{margin-left:auto;font-size:13px;font-weight:500;color:var(--mq-muted);white-space:nowrap}
 .mq-head:focus-visible,.mq-btn:focus-visible,.mq-link:focus-visible,.mq-guide input:focus-visible{outline:3px solid var(--mq-blue);outline-offset:2px;border-radius:4px}
-.mq-body{display:grid;gap:22px;padding:2px 0 26px 40px}
-.mq-block{display:grid;gap:6px}
+.mq-body{display:grid;gap:28px;padding:4px 0 36px 40px}
+.mq-block{display:grid;gap:8px}
 .mq-block h4{font-size:15px;font-weight:600;color:var(--mq-ink)}
-.mq-groups{display:grid;gap:18px}
-.mq-group{display:grid;gap:8px}
+.mq-groups{display:grid;gap:32px}
+.mq-group{display:grid;gap:12px}
 .mq-group-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.mq-check{display:flex;gap:10px;margin-right:auto;cursor:pointer;font-weight:600;color:var(--mq-ink)}
+.mq-check{display:flex;gap:12px;margin-right:auto;cursor:pointer;font-weight:600;color:var(--mq-ink)}
 .mq-check input{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--mq-blue)}
 .mq-checked .mq-check{color:var(--mq-muted)}
-.mq-tag{font-size:12.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--mq-warn);color:var(--mq-warn-ink)}
+.mq-tag{font-size:13px;font-weight:600;padding:3px 9px;border-radius:5px;white-space:nowrap;background:var(--mq-warn);color:var(--mq-warn-ink)}
 .mq-tag.mq-no{background:var(--mq-no);color:var(--mq-no-ink)}
-.mq-items{display:grid;gap:8px;padding-left:28px}
-.mq-items li{display:grid;grid-template-columns:minmax(120px,220px) minmax(0,1fr);gap:4px 16px}
+.mq-items{display:grid}
+.mq-items>li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);gap:4px 24px;padding:14px 0;border-top:1px solid var(--mq-line)}
+.mq-items>li:last-child{border-bottom:1px solid var(--mq-line)}
+.mq-items .mq-mono{padding:1px 6px;border-radius:4px;background:var(--mq-tint);color:var(--mq-ink)}
+.mq-items .mq-check{margin-right:0;font-weight:400;color:inherit}
+.mq-items .mq-check:has(:checked){color:var(--mq-muted)}
+.mq-each{grid-column:1/-1;display:grid;gap:2px;margin-top:8px}
+.mq-each li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;min-height:36px}
+.mq-each .mq-link{font-size:14px;font-weight:500}
 .mq-mono{font-family:ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;font-size:13.5px;overflow-wrap:anywhere}
-.mq-go{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.mq-go{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
 .mq-btn{display:inline-flex;align-items:center;min-height:38px;padding:0 16px;border-radius:8px;border:1px solid var(--mq-blue);background:var(--mq-blue);color:#fff;font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
 .mq-btn.mq-alt{background:none;color:var(--mq-blue)}
 .mq-btn[disabled]{opacity:.5;cursor:default}
 .mq-link{padding:0;border:0;background:none;font:inherit;font-weight:600;color:var(--mq-blue);text-decoration:underline;text-underline-offset:3px;cursor:pointer;justify-self:start}
 .mq-quiet{color:var(--mq-muted);font-size:14px}
-.mq-foot{margin-top:16px}
+.mq-foot{margin-top:20px}
 .mq-code{white-space:pre-wrap;padding:12px 14px;border-radius:8px;background:var(--mq-tint);color:var(--mq-ink);font-family:ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;font-size:13.5px}
-@media (max-width:640px){.mq-guide{padding:16px}.mq-body{padding-left:0}.mq-items{padding-left:0}.mq-items li{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){.mq-guide{padding:20px 16px}.mq-body{padding-left:0}.mq-items>li{grid-template-columns:minmax(0,1fr)}}
 `;
 
   function addStyle() {
@@ -452,8 +582,14 @@
     off: (model) => `Turn off ${model.sourceName}`,
   };
 
+  /**
+   * Step 1: everything that was simplified or skipped, to be ticked off item by item or a whole group at
+   * once, as in the guide in Migratiq. Every box has a name, so focus finds it again after a change.
+   */
   function checkBody(model, ui, act) {
-    const { review, progress } = model;
+    const { review } = model;
+    const single = tickedOf(model);
+    const { all, done } = checkCounts(model);
     const skipped = review.reduce((sum, group) => sum + group.skipped, 0);
     const simplified = review.reduce((sum, group) => sum + group.simplified, 0);
     const onlyEntries = review.every((group) => !group.simplified || group.unit === 'entry');
@@ -461,35 +597,47 @@
       simplified && `${onlyEntries ? plural(simplified, 'entry was', 'entries were') : plural(simplified, 'item was', 'items were')} simplified`,
       skipped && `${plural(skipped, 'item was', 'items were')} skipped`,
     ].filter(Boolean);
-    const left = review.length - progress.checked.length;
+    const box = (name, tick) => {
+      const input = h('input', { type: 'checkbox', 'data-mq-box': name, checked: single.has(tick), onchange: () => act.tick(tick, input.checked, name) });
+      return input;
+    };
 
     return [
-      h('p', {}, `${parts.join(' and ')}. Go through each group, fix what matters in Flotiq and tick it off.`),
-      h('ul', { class: 'mq-groups' }, review.map((group) => {
-        const checked = progress.checked.includes(group.id);
-        const all = ui.more[group.id];
-        const rows = all ? group.items : group.items.slice(0, SHOWN);
-        const input = h('input', { type: 'checkbox', checked, onchange: () => act.check(group.id, input.checked) });
+      h('p', {}, `${parts.join(' and ')}. Fix what matters in Flotiq and tick off each item, or a whole group at once.`),
+      h('ul', { class: 'mq-groups' }, review.map((group, g) => {
+        const checked = groupDone(model, group, single);
+        // Some of its items are ticked off: neither on nor off. A click ticks off the rest.
+        const some = !checked && group.ticks.some((tick) => single.has(tick));
+        const { rows, hidden } = shownRows(group.rows, ui.shown[group.id] || SHOWN);
+        const input = h('input', { type: 'checkbox', 'data-mq-box': `g${g}`, checked, indeterminate: some, onchange: () => act.check(group, input.checked, `g${g}`) });
         return h('li', { class: `mq-group${checked ? ' mq-checked' : ''}` },
           h('div', { class: 'mq-group-row' },
             h('label', { class: 'mq-check' }, input, h('span', {}, group.label)),
             group.skipped ? h('span', { class: 'mq-tag mq-no' }, `${number(group.skipped)} skipped`) : null,
             group.simplified ? h('span', { class: 'mq-tag' }, `${number(group.simplified)} simplified`) : null),
           // A ticked group folds, as in the mockup
-          checked ? null : h('ul', { class: 'mq-items' }, rows.map((item) =>
-            h('li', {},
-              h('span', {}, item.title, item.code ? [' ', h('span', { class: 'mq-mono' }, item.code)] : null, item.name ? ` ${item.name}` : null),
-              h('span', {}, item.text)))),
-          !checked && group.items.length > rows.length
-            ? h('button', { type: 'button', class: 'mq-link', onclick: () => act.more(group.id) }, `Show ${number(group.items.length - rows.length)} more`)
+          checked ? null : h('ul', { class: 'mq-items' }, rows.map(({ row, entries }, r) => {
+            const what = h('span', {}, row.title, row.code ? [' ', h('span', { class: 'mq-mono' }, row.code)] : null, row.name ? ` ${row.name}` : null);
+            return h('li', {},
+              row.tick ? h('label', { class: 'mq-check' }, box(`g${g}r${r}`, row.tick), what) : what,
+              h('span', {}, row.text),
+              entries ? h('ul', { class: 'mq-each' }, row.entries.slice(0, entries).map((entry, e) =>
+                h('li', {},
+                  h('label', { class: 'mq-check' }, box(`g${g}r${r}e${e}`, entry.tick), h('span', { class: 'mq-mono' }, entry.id)),
+                  // Opens next to the dashboard, so the list stays where it was
+                  entry.link ? h('a', { class: 'mq-link', href: entry.link, target: '_blank', rel: 'noopener noreferrer' }, 'Edit in Flotiq') : null))) : null);
+          })),
+          !checked && hidden
+            ? h('button', { type: 'button', class: 'mq-link', onclick: () => act.more(group.id) }, `Show more (${number(hidden)} left)`)
             : null,
-          !checked && group.more
-            ? h('p', { class: 'mq-quiet' }, `${plural(group.more, 'more skipped item is', 'more skipped items are')} not listed here.`)
+          !checked && group.unlisted
+            ? h('p', { class: 'mq-quiet' }, `${plural(group.unlisted, 'item is', 'items are')} not listed one by one, so tick the whole group when you\u2019ve checked ${group.unlisted === 1 ? 'it' : 'them'}.`)
             : null);
       })),
       h('div', { class: 'mq-go' },
         h('button', { type: 'button', class: 'mq-btn', onclick: act.checkAll }, 'I\u2019ve checked everything'),
-        h('span', { class: 'mq-quiet', role: 'status' }, left ? `${plural(left, 'group', 'groups')} left` : '')),
+        h('span', { class: 'mq-quiet', role: 'status' },
+          done === all ? `All ${number(all)} checked` : `${number(done)} of ${number(all)} checked, ${number(all - done)} left`)),
     ];
   }
 
@@ -565,12 +713,13 @@
     const finished = steps.every((step) => isDone(model, step));
     const open = ui.open && steps.includes(ui.open) && !isLocked(model, ui.open) ? ui.open : null;
     const thing = { website: 'website', mobile: 'app', both: 'website and app' }[model.audience];
-    const review = model.review.reduce((sum, group) => sum + group.skipped + group.simplified, 0);
+    const review = checkCounts(model);
 
     const status = (step) => {
       if (isDone(model, step)) return 'Done';
       if (isLocked(model, step)) return `After step ${steps.indexOf('switch') + 1}`;
-      if (step === 'check') return plural(review, 'item', 'items');
+      // The progress shows when the step is folded too: "32 items", then "18 left"
+      if (step === 'check') return review.done ? `${number(review.all - review.done)} left` : plural(review.all, 'item', 'items');
       return step === 'switch' && model.progress.kit ? (model.audience === 'mobile' ? 'List downloaded' : 'Kit downloaded') : 'To do';
     };
 
@@ -608,7 +757,7 @@
 
   function start(handler, client, globals) {
     const root = h('div', { class: 'mq-guide' });
-    const ui = { open: null, more: {} };
+    const ui = { open: null, shown: {} };
     let model = null;
     let loaded = false;
     let redraw = null;
@@ -623,7 +772,33 @@
       }
       return `${PLUGIN.id}:${space}:${str(model.raw.migrationId, 80)}`;
     };
-    let sending = Promise.resolve();
+    /** The settings that wait to be written to Flotiq, and whether a write is on its way. */
+    let waiting = null;
+    let sending = false;
+
+    /**
+     * One write at a time, so an older state never lands after a newer one. Ticks made while a write is on
+     * its way go together in the next one, so a long list ticked off quickly is not a write for each item.
+     */
+    const send = () => {
+      if (sending || waiting === null) return;
+      const text = waiting;
+      waiting = null;
+      sending = true;
+      Promise.resolve()
+        .then(() => client[SETTINGS_TYPE].patch(PLUGIN.id, { settings: text }))
+        .then((result) => {
+          if (result && result.ok === false) throw new Error(`HTTP ${result.status || 'error'}`);
+        })
+        .catch((error) => {
+          // The person may not be allowed to change plugins; the copy in this browser still holds
+          console.warn(`[${PLUGIN.id}] Progress is kept only in this browser: ${error && error.message}`);
+        })
+        .then(() => {
+          sending = false;
+          send();
+        });
+    };
 
     /**
      * Progress is kept in three places. In this browser, so it survives a reload whatever happens.
@@ -643,16 +818,8 @@
       } catch {
         // The panel keeps the old settings until the page is reloaded
       }
-      // One write at a time, so an older state never lands after a newer one
-      sending = sending
-        .then(() => client[SETTINGS_TYPE].patch(PLUGIN.id, { settings: text }))
-        .then((result) => {
-          if (result && result.ok === false) throw new Error(`HTTP ${result.status || 'error'}`);
-        })
-        .catch((error) => {
-          // The person may not be allowed to change plugins; the copy in this browser still holds
-          console.warn(`[${PLUGIN.id}] Progress is kept only in this browser: ${error && error.message}`);
-        });
+      waiting = text;
+      send();
     };
 
     const load = () => {
@@ -684,18 +851,21 @@
       }
     };
 
-    const render = (focus) => {
+    const render = (step, box) => {
       root.replaceChildren(...view(model, ui, act).flat(Infinity).filter(Boolean));
-      // The step header is rebuilt on every change, so focus goes back to the one just used
-      const target = focus && root.querySelector && root.querySelector(`[data-mq-step="${focus}"]`);
+      const find = (name, value) => (value && root.querySelector ? root.querySelector(`[${name}="${value}"]`) : null);
+      // Everything is rebuilt on every change, so focus goes back to the box just used, to the box of its
+      // group when the group folded, or to the header of the step
+      const target = find('data-mq-box', box) || find('data-mq-box', box && /^g\d+/.exec(box)[0]) || find('data-mq-step', step);
       if (target && target.focus) target.focus();
     };
 
     /** After a change: save it, and when the open step got done, move on to the next one. */
-    const changed = (step) => {
+    const changed = (step, box) => {
       save();
-      if (isDone(model, step)) ui.open = firstOpen(model);
-      render(ui.open || step);
+      const finished = isDone(model, step);
+      if (finished) ui.open = firstOpen(model);
+      render(ui.open || step, finished ? null : box);
     };
 
     const act = {
@@ -704,13 +874,21 @@
         render(step || undefined);
       },
       more: (id) => {
-        ui.more[id] = true;
+        ui.shown[id] = (ui.shown[id] || SHOWN) + SHOWN;
         render();
       },
-      check: (id, on) => {
-        const { checked } = model.progress;
-        model.progress.checked = on ? [...new Set([...checked, id])] : checked.filter((entry) => entry !== id);
-        changed('check');
+      /** The box of a group: the whole group is one tick. Unticking it takes back the ticks of its items too. */
+      check: (group, on, box) => {
+        const { checked, items } = model.progress;
+        model.progress.checked = on ? [...new Set([...checked, group.id])] : checked.filter((id) => id !== group.id);
+        if (!on) model.progress.items = items.filter((tick) => !group.ticks.includes(tick));
+        changed('check', box);
+      },
+      /** The box of one item. */
+      tick: (tick, on, box) => {
+        const { items } = model.progress;
+        model.progress.items = on ? [...new Set([...items, tick])] : items.filter((one) => one !== tick);
+        changed('check', box);
       },
       checkAll: () => {
         model.progress.checked = model.review.map((group) => group.id);
@@ -783,6 +961,6 @@
 
   // For the tests only; the browser has no module
   if (typeof module === 'object' && module && module.exports) {
-    module.exports = { PLUGIN, parseSettings, stepsOf, isDone, isLocked, firstOpen, start, kitFiles, zip, mappingText };
+    module.exports = { PLUGIN, parseSettings, stepsOf, isDone, isLocked, firstOpen, checkCounts, shownRows, editLink, start, kitFiles, zip, mappingText };
   }
 })();

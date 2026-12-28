@@ -14,6 +14,9 @@
   main { max-width: 1080px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }
   .note { color: #4a5565; font-size: 14px; }
   body.dark .note { color: #a6b0c0; }
+  /* The panel draws the card of a dashboard section; the plugin brings no border of its own */
+  #dashboard:not(:empty) { border: 1px solid #dfe8f5; border-radius: 12px; }
+  body.dark #dashboard:not(:empty) { border-color: #33415a; }
   pre { margin: 0; padding: 12px; border-radius: 8px; background: #e7f1fe; overflow: auto; font-size: 12.5px; max-height: 220px; }
   body.dark pre { background: #1b2a44; }
 </style>
@@ -28,6 +31,7 @@
       <option value="mobile">Only a mobile app</option>
       <option value="both">Website and app</option>
       <option value="payload">From Payload</option>
+      <option value="numbers">From Payload, IDs that are numbers</option>
       <option value="nolinks">Without download links</option>
       <option value="none">No migration in settings</option>
     </select>
@@ -52,6 +56,20 @@
     mobile: (s) => ({ ...s, usage: ['mobile_app'], webhooks: 0 }),
     both: (s) => ({ ...s, usage: ['website', 'mobile_app'] }),
     payload: (s) => ({ ...s, source: 'payload', otherLocales: null }),
+    // Payload numbers its entries, so two types have an entry "1", and a type shares a group with its entries
+    numbers: (s) => ({
+      ...s, source: 'payload', spaceName: 'Default space', otherLocales: null, plan: null, webhooks: 0,
+      review: [
+        { id: 'type:posts', label: 'Post', targetType: 'posts', skipped: 1, simplified: 1, unit: 'entry',
+          skippedItems: [{ kind: 'entry', sourceId: '1', error: 'ITEM_BLOCKED', issues: [], name: null, entries: null }], skippedMore: 0,
+          reasons: [
+            { code: 'field_unsupported', fieldId: 'authors', kind: 'type', count: 1, items: [] },
+            { code: 'ref_missing', fieldId: 'relatedPosts', kind: 'entry', count: 1, items: [{ sourceId: '2', targetId: 'posts-2' }] },
+          ] },
+        { id: 'type:forms', label: 'Form', targetType: 'forms', skipped: 1, simplified: 0, unit: 'item',
+          skippedItems: [{ kind: 'entry', sourceId: '1', error: 'ITEM_BLOCKED', issues: [], name: null, entries: null }], skippedMore: 0, reasons: [] },
+      ],
+    }),
     nolinks: (s) => ({ ...s, links: {} }),
     none: () => null,
   };

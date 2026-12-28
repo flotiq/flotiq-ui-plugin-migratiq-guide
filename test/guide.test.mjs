@@ -21,6 +21,7 @@ class El {
     this.hidden = false;
     this.disabled = false;
     this.checked = false;
+    this.indeterminate = false;
   }
   append(...nodes) {
     this.children.push(...nodes);
@@ -66,6 +67,15 @@ function all(el, match, found = []) {
 
 const button = (root, text) => all(root, (el) => (el.tag === 'button' || el.tag === 'a') && el.textContent.includes(text))[0];
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+/** The boxes of step 1 by their names: `g0` is the first group, `g0r2e1` the second entry of its third row. */
+const boxes = (root, name = /./) => all(root, (el) => el.tag === 'input' && name.test(el.attrs['data-mq-box'] || ''));
+const groupBoxes = (root) => boxes(root, /^g\d+$/);
+const box = (root, name) => boxes(root, new RegExp(`^${name}$`))[0];
+/** What a person does to a box: change it, and the page hears about it. */
+const set = (input, on) => {
+  input.checked = on;
+  input.listeners.change();
+};
 
 const head = new El('head');
 globalThis.document = {
@@ -80,7 +90,7 @@ Object.defineProperty(globalThis, 'localStorage', {
   value: { getItem: (key) => (local.has(key) ? local.get(key) : null), setItem: (key, value) => local.set(key, value) },
 });
 
-const { PLUGIN, parseSettings, stepsOf, isDone, isLocked, firstOpen, start, kitFiles, zip, mappingText } = createRequire(import.meta.url)('../plugins/index.js');
+const { PLUGIN, parseSettings, stepsOf, isDone, isLocked, firstOpen, checkCounts, shownRows, editLink, start, kitFiles, zip, mappingText } = createRequire(import.meta.url)('../plugins/index.js');
 
 /** Starts the plugin the way the panel does and fires the dashboard event once. */
 function run(settings, { saveFails = false, patchFails = false, noClient = false } = {}) {
@@ -253,15 +263,22 @@ test('without a mapping.json the kit stays in Migratiq', () => {
 test('wrong shapes in settings do not break the guide', () => {
   const model = parseSettings(JSON.stringify({
     v: 2, source: 'payload', usage: 'website',
-    review: [null, 'x', { label: 'No id' }, { id: 'type:b', label: 'B', skipped: -3, simplified: '7', unit: 7, skippedItems: 'x', reasons: [null, { kind: 'banana' }], skippedMore: -1 }],
-    webhooks: 'two', plan: { objects: 10, freeLimit: 1000 }, otherLocales: { left: [] }, links: 'x', progress: { checked: ['type:b', 'gone'], kit: 'yes' },
+    review: [null, 'x', { label: 'No id' }, { id: 'type:b', label: 'B', targetType: 7, skipped: -3, simplified: '7', unit: 7, skippedItems: 'x', reasons: [null, { kind: 'banana', items: 'x' }], skippedMore: -1 }],
+    webhooks: 'two', plan: { objects: 10, freeLimit: 1000 }, otherLocales: { left: [] }, links: 'x', progress: { checked: ['type:b', 'gone'], items: 'x', kit: 'yes' },
   }));
-  assert.deepEqual(model.review, [{ id: 'type:b', label: 'B', skipped: 0, simplified: 0, unit: 'item', items: [], more: 0 }]);
+  assert.deepEqual(model.review, [{ id: 'type:b', label: 'B', skipped: 0, simplified: 0, unit: 'item', rows: [], ticks: [], size: 0, unlisted: 0 }]);
   assert.equal(model.webhooks, 0);
   assert.equal(model.plan, null);
   assert.equal(model.locales, null);
   assert.equal(model.audience, 'website');
-  assert.deepEqual(model.progress, { checked: ['type:b'], kit: false, switched: false, off: false, hidden: false, at: 0 });
+  assert.deepEqual(model.progress, { checked: ['type:b'], items: [], kit: false, switched: false, off: false, hidden: false, at: 0 });
+
+  // Listed entries of any shape: the ones without an ID are left out, and the row still counts them
+  const [row] = parseSettings(JSON.stringify({ v: 2, source: 'payload', review: [{ id: 'type:b', simplified: 4, reasons: [
+    { code: 'ref_missing', kind: 'entry', count: 4, items: [null, 'x', {}, { sourceId: 7 }, { sourceId: 'b-1', targetId: ['x'] }] },
+  ] }] })).review[0].rows;
+  assert.equal(row.title, '4 simplified entries');
+  assert.deepEqual(row.entries, [{ tick: 'item:entry:b:b-1', id: 'b-1', link: '' }]);
 });
 
 test('the audience follows the answer about where the content is used', () => {
@@ -275,28 +292,38 @@ test('the audience follows the answer about where the content is used', () => {
 // ---------------------------------------------------------------- Reasons
 
 const rows = (group, source = 'contentful') =>
-  parseSettings(JSON.stringify({ v: 2, source, review: [{ id: 'type:post', label: 'Post', ...group }] })).review[0].items;
+  parseSettings(JSON.stringify({ v: 2, source, review: [{ id: 'type:post', label: 'Post', ...group }] })).review[0].rows;
 const skippedText = (item, source) => rows({ skippedItems: [{ sourceId: 'x', issues: [], error: null, ...item }] }, source)[0].text;
 
 test('the example gives the sentences of step 8 of Migratiq', () => {
   const [post, files, landing, banner, homepage] = parseSettings(JSON.stringify(example())).review;
-  assert.deepEqual(post.items[0], {
-    title: 'Entry',
+  assert.deepEqual(post.rows[0], {
+    title: 'Skipped entry',
     code: 'post-broken',
     name: '',
     text: 'The value in readingMinutes doesn\u2019t match the field type. Correct readingMinutes in Contentful, then add this entry in Flotiq by hand.',
+    tick: 'item:entry:blogPost:post-broken',
+    entries: [],
   });
-  assert.deepEqual(post.items[2], {
-    title: '3 entries',
+  const { entries, ...shared } = post.rows[2];
+  assert.deepEqual(shared, {
+    title: '3 simplified entries',
     code: '',
     name: '',
     text: 'The link in author is empty, because its target is missing or unpublished. Set author in Flotiq once its target is there.',
+    tick: '',
   });
+  assert.deepEqual(entries.map((entry) => entry.id), ['post-summer-sale', 'post-team-update', 'post-roadmap']);
   assert.equal(files.label, 'Files');
-  assert.equal(files.items[0].text, 'We couldn\u2019t download the file. Check that it opens in Contentful, then upload it to Flotiq by hand.');
-  assert.equal(landing.items[0].text, 'Some formatting in body became plain text. Check the formatting of body in Flotiq.');
-  assert.equal(banner.items[0].text, 'experiment has no match in Flotiq and was left out. If you need experiment, add it to the type in Flotiq and fill it in by hand.');
-  assert.deepEqual([homepage.items[0].title, homepage.items[0].text], ['1 entry', 'layout.columns moved as JSON text. Check layout.columns in Flotiq.']);
+  assert.equal(files.rows[0].text, 'We couldn\u2019t download the file. Check that it opens in Contentful, then upload it to Flotiq by hand.');
+  assert.equal(landing.rows[0].text, 'Some formatting in body became plain text. Check the formatting of body in Flotiq.');
+  assert.equal(banner.rows[0].text, 'experiment has no match in Flotiq and was left out. If you need experiment, add it to the type in Flotiq and fill it in by hand.');
+  assert.deepEqual([homepage.rows[0].title, homepage.rows[0].text], ['1 simplified entry', 'layout.columns moved as JSON text. Check layout.columns in Flotiq.']);
+});
+
+test('a field the firewall stopped has its own sentence', () => {
+  const [row] = rows({ reasons: [{ code: 'field_blocked', fieldId: 'snippet', kind: 'entry', count: 1 }] });
+  assert.equal(row.text, 'snippet was left out, because it contains text such as ${\u2026} or {{\u2026}}, which the firewall in front of Flotiq stops. If you need snippet, fill it in Flotiq by hand, with that text rewritten, for example without the braces.');
 });
 
 test('a skipped type says why, and counts the entries that stayed behind with it', () => {
@@ -315,7 +342,7 @@ test('skipped entries, files and webhooks get the advice for their error', () =>
   assert.match(skippedText({ kind: 'webhook', error: 'SRC_NOT_FOUND' }, 'payload'), /^Payload didn\u2019t show this webhook during the transfer\./);
   assert.match(skippedText({ kind: 'webhook', error: 'ITEM_INVALID' }), /^Its address or events don\u2019t fit Flotiq\. If you still need it, add it in Flotiq by hand\./);
   const [webhook] = rows({ skippedItems: [{ kind: 'webhook', sourceId: 'hook-1', name: 'Rebuild the site', error: 'ITEM_INVALID', issues: [] }] });
-  assert.deepEqual([webhook.title, webhook.code, webhook.name], ['Webhook', 'hook-1', 'Rebuild the site']);
+  assert.deepEqual([webhook.title, webhook.code, webhook.name], ['Skipped webhook', 'hook-1', 'Rebuild the site']);
 });
 
 test('simplified rows count their items, and a type alone is named', () => {
@@ -324,9 +351,9 @@ test('simplified rows count their items, and a type alone is named', () => {
     { code: 'field_unsupported', fieldId: 'seo', kind: 'type', count: 1 },
     { code: 'ref_missing', fieldId: null, kind: 'asset', count: 1200 },
   ] });
-  assert.deepEqual([refused.title, refused.text], ['2 entries', 'Flotiq refused its links or its publication, so it may be unpublished or without links. Open it in Flotiq, check its links and publish it.']);
-  assert.deepEqual([type.title, type.code], ['Type', 'post']);
-  assert.deepEqual([files.title, files.text], ['1,200 files', 'The link in a field is empty, because its target is missing or unpublished. Set a field in Flotiq once its target is there.']);
+  assert.deepEqual([refused.title, refused.text], ['2 simplified entries', 'Flotiq refused its links or its publication, so it may be unpublished or without links. Open it in Flotiq, check its links and publish it.']);
+  assert.deepEqual([type.title, type.code], ['Simplified type', 'post']);
+  assert.deepEqual([files.title, files.text], ['1,200 simplified files', 'The link in a field is empty, because its target is missing or unpublished. Set a field in Flotiq once its target is there.']);
 });
 
 test('a code this plugin does not know gets a general sentence, also when it is a name every object has', () => {
@@ -392,15 +419,19 @@ test('the section has the fields the panel reads', () => {
 test('ticking the last group finishes step 1, opens step 2 and saves it', async () => {
   const settings = example();
   const { root, saved } = run(settings);
-  const boxes = all(root, (el) => el.tag === 'input');
-  assert.equal(boxes.length, 5);
-  boxes[0].checked = true;
-  boxes[0].listeners.change();
+  assert.equal(groupBoxes(root).length, 5);
+  assert.match(root.textContent, /Check what needs a look32 items/);
+  assert.match(root.textContent, /0 of 32 checked, 32 left/);
+  set(groupBoxes(root)[0], true);
   await tick();
+  // The whole group is one tick, however many items it has
   assert.deepEqual(saved.at(-1).progress.checked, ['type:blogPost']);
-  assert.match(root.textContent, /4 groups left/);
+  assert.deepEqual(saved.at(-1).progress.items, []);
+  assert.match(root.textContent, /5 of 32 checked, 27 left/);
+  assert.match(root.textContent, /Check what needs a look27 left/);
   // A ticked group folds
   assert.doesNotMatch(root.textContent, /post-broken/);
+  assert.equal(page.focused.attrs['data-mq-box'], 'g0');
 
   button(root, 'I\u2019ve checked everything').listeners.click();
   await tick();
@@ -469,23 +500,197 @@ test('saved progress comes back, and a done step can be opened again', async () 
   const { root, saved } = run(settings);
   assert.match(root.textContent, /Step 3 of 3/);
   all(root, (el) => el.attrs['data-mq-step'] === 'check')[0].listeners.click();
-  const boxes = all(root, (el) => el.tag === 'input');
-  assert.equal(boxes.every((box) => box.checked), true);
-  boxes[1].checked = false;
-  boxes[1].listeners.change();
+  assert.match(root.textContent, /All 32 checked/);
+  assert.equal(boxes(root).length, 5, 'ticked groups are folded');
+  assert.equal(boxes(root).every((one) => one.checked), true);
+  set(groupBoxes(root)[1], false);
   await tick();
   assert.equal(saved.at(-1).progress.checked.includes('files'), false);
-  assert.match(root.textContent, /1 group left/);
+  assert.match(root.textContent, /31 of 32 checked, 1 left/);
+});
+
+// ---------------------------------------------------------------- Items one by one
+
+test('a simplified entry is ticked off on its own, and the counter follows', async () => {
+  const { root, saved } = run(example());
+  // Blog post: two skipped entries, then the three entries that share a reason
+  assert.deepEqual(boxes(root, /^g0r/).map((one) => one.attrs['data-mq-box']), ['g0r0', 'g0r1', 'g0r2e0', 'g0r2e1', 'g0r2e2']);
+  assert.match(root.textContent, /3 simplified entries.*post-summer-sale.*Edit in Flotiq.*post-team-update/);
+  set(box(root, 'g0r2e1'), true);
+  await tick();
+  assert.deepEqual(saved.at(-1).progress.items, ['item:entry:blogPost:post-team-update']);
+  assert.deepEqual(saved.at(-1).progress.checked, []);
+  assert.match(root.textContent, /1 of 32 checked, 31 left/);
+  assert.match(root.textContent, /Check what needs a look31 left/);
+  assert.equal(box(root, 'g0r2e1').checked, true);
+  // Focus stays on the box that was used, so the keyboard goes on from there
+  assert.equal(page.focused.attrs['data-mq-box'], 'g0r2e1');
+  // Some of the group is ticked off: its box is neither on nor off
+  assert.deepEqual([box(root, 'g0').checked, box(root, 'g0').indeterminate], [false, true]);
+  assert.equal(box(root, 'g1').indeterminate, false);
+
+  set(box(root, 'g0r2e1'), false);
+  await tick();
+  assert.deepEqual(saved.at(-1).progress.items, []);
+  assert.match(root.textContent, /0 of 32 checked, 32 left/);
+});
+
+test('a skipped item has a tick of its own too', async () => {
+  const { root, saved } = run(example());
+  set(box(root, 'g1r0'), true);
+  await tick();
+  assert.deepEqual(saved.at(-1).progress.items, ['item:asset::asset-team-photo']);
+  // The only item of Files: the group is done and folds, and focus goes to its box
+  assert.equal(box(root, 'g1').checked, true);
+  assert.doesNotMatch(root.textContent, /asset-team-photo/);
+  assert.equal(page.focused.attrs['data-mq-box'], 'g1');
+  assert.match(root.textContent, /1 of 32 checked, 31 left/);
+});
+
+test('an entry with two reasons is under both and has one tick', async () => {
+  const { root, saved } = run(example());
+  const both = () => boxes(root, /^g2r/).filter((one) => one.checked).map((one) => one.attrs['data-mq-box']);
+  assert.match(root.textContent, /Landing page18 simplified/);
+  set(box(root, 'g2r1e0'), true);
+  await tick();
+  assert.deepEqual(saved.at(-1).progress.items, ['item:entry:landingPage:landing-03']);
+  assert.deepEqual(both(), ['g2r0e2', 'g2r1e0']);
+  assert.match(root.textContent, /1 of 32 checked, 31 left/);
+});
+
+test('ticking every item of every group finishes step 1 without a tick of a group', async () => {
+  const { root, saved } = run(example());
+  for (let left = 32; left > 0; left -= 1) {
+    const [next] = boxes(root, /^g\d+r/).filter((one) => !one.checked);
+    set(next, true);
+  }
+  await tick();
+  assert.deepEqual(saved.at(-1).progress.checked, []);
+  assert.equal(saved.at(-1).progress.items.length, 32);
+  assert.match(root.textContent, /Step 2 of 3/);
+  assert.match(root.textContent, /Check what needs a lookDone/);
+  assert.equal(page.focused.attrs['data-mq-step'], 'switch');
+});
+
+test('unticking a group takes back the ticks of its items', async () => {
+  const settings = { ...example(), progress: { items: ['item:entry:blogPost:post-roadmap', 'item:asset::asset-team-photo', 'item:entry:gone:x'] } };
+  const { root, saved } = run(settings);
+  // A tick of an item this migration does not have is dropped
+  assert.match(root.textContent, /2 of 32 checked, 30 left/);
+  set(box(root, 'g0'), true);
+  await tick();
+  assert.deepEqual(saved.at(-1).progress.checked, ['type:blogPost']);
+  assert.match(root.textContent, /6 of 32 checked, 26 left/);
+  set(box(root, 'g0'), false);
+  await tick();
+  assert.deepEqual(saved.at(-1).progress, { ...saved.at(-1).progress, checked: [], items: ['item:asset::asset-team-photo'] });
+  assert.match(root.textContent, /1 of 32 checked, 31 left/);
+  assert.equal(box(root, 'g0r2e2').checked, false);
+});
+
+test('a simplified type is ticked off on its own only when no entry stands for it', () => {
+  const alone = parseSettings(JSON.stringify({ v: 2, source: 'payload', review: [{ id: 'type:post', simplified: 1, reasons: [{ code: 'field_unsupported', fieldId: 'seo', kind: 'type', count: 1, items: [] }] }] })).review[0];
+  assert.deepEqual([alone.rows[0].tick, alone.ticks, alone.unlisted], ['item:type::post', ['item:type::post'], 0]);
+  const withEntries = parseSettings(JSON.stringify({ v: 2, source: 'payload', review: [{ id: 'type:post', simplified: 1, reasons: [
+    { code: 'field_unsupported', fieldId: 'seo', kind: 'type', count: 1, items: [] },
+    { code: 'ref_missing', fieldId: 'author', kind: 'entry', count: 1, items: [{ sourceId: 'p-1', targetId: 'post-p-1' }] },
+  ] }] })).review[0];
+  assert.deepEqual([withEntries.rows[0].tick, withEntries.ticks, withEntries.unlisted], ['', ['item:entry:post:p-1'], 0]);
+});
+
+test('the link opens the object in the Space the panel shows', (t) => {
+  const settings = { v: 2, source: 'contentful', review: [{ id: 'type:blogPost', targetType: 'blog post/2', simplified: 3, unit: 'entry', reasons: [
+    { code: 'ref_missing', fieldId: 'author', kind: 'entry', count: 3, items: [{ sourceId: 'a', targetId: 'blog_post-a?x' }, { sourceId: 'b', targetId: null }, { sourceId: 'c' }] },
+  ] }] };
+  const links = () => all(run(settings).root, (el) => el.tag === 'a').map((el) => el.attrs);
+
+  t.after(() => delete globalThis.location);
+  globalThis.location = { pathname: '/s/my-space' };
+  // Only the entry whose place in Flotiq the settings give has a link. Names go in as parts of an address.
+  assert.deepEqual(links(), [{ href: '/s/my-space/content-type-objects/edit/blog%20post%2F2/blog_post-a%3Fx', target: '_blank', rel: 'noopener noreferrer' }]);
+  globalThis.location = { pathname: '/s/other/content-type-objects/edit/x/y' };
+  assert.equal(editLink('post', 'post-1'), '/s/other/content-type-objects/edit/post/post-1');
+  // Outside a Space the panel opens the one used last
+  globalThis.location = { pathname: '/' };
+  assert.equal(editLink('post', 'post-1'), '/s/__default/content-type-objects/edit/post/post-1');
+  delete globalThis.location;
+  assert.equal(editLink('post', 'post-1'), '/s/__default/content-type-objects/edit/post/post-1');
+  assert.equal(editLink('', 'post-1'), '');
+  assert.equal(editLink('post', ''), '');
+  assert.equal(editLink('post', '\ud800'), '');
+});
+
+test('settings written before 0.5.0 list no simplified entries, so their group is ticked off as a whole', async () => {
+  const old = example();
+  for (const group of old.review) {
+    delete group.targetType;
+    for (const reason of group.reasons) delete reason.items;
+  }
+  old.review[2].reasons.pop();
+  const { root, saved } = run(old);
+  const model = parseSettings(JSON.stringify(old));
+  assert.deepEqual(model.review.map((group) => [group.id, group.ticks.length, group.unlisted]), [['type:blogPost', 2, 3], ['files', 1, 0], ['type:landingPage', 0, 18], ['type:promoBanner', 0, 7], ['type:homepage', 0, 1]]);
+  assert.deepEqual(checkCounts(model), { all: 32, done: 0 });
+  assert.equal(all(root, (el) => el.tag === 'a').length, 0);
+  assert.match(root.textContent, /3 simplified entriesThe link in author is empty/);
+  assert.match(root.textContent, /3 items are not listed one by one, so tick the whole group when you\u2019ve checked them\./);
+  assert.match(root.textContent, /1 item is not listed one by one, so tick the whole group when you\u2019ve checked it\./);
+
+  // The skipped entries still have their ticks, but they are not the whole group
+  set(box(root, 'g0r0'), true);
+  set(box(root, 'g0r1'), true);
+  await tick();
+  assert.equal(box(root, 'g0').checked, false);
+  assert.match(root.textContent, /2 of 32 checked, 30 left/);
+  set(box(root, 'g0'), true);
+  await tick();
+  assert.match(root.textContent, /5 of 32 checked, 27 left/);
+
+  button(root, 'I\u2019ve checked everything').listeners.click();
+  await tick();
+  assert.equal(saved.at(-1).progress.checked.length, 5);
+  assert.match(root.textContent, /Step 2 of 3/);
+});
+
+test('a long list of entries is cut in the middle of a row, and "Show more" adds fifty', () => {
+  const entries = (count) => Array.from({ length: count }, (_, i) => ({ sourceId: `e-${i}`, targetId: `big-e-${i}` }));
+  const settings = { ...example(), review: [{ id: 'type:big', label: 'Big', targetType: 'big', skipped: 1, simplified: 120, unit: 'entry',
+    skippedItems: [{ kind: 'entry', sourceId: 'broken', error: 'ITEM_INVALID', issues: [] }],
+    reasons: [{ code: 'ref_missing', fieldId: 'author', kind: 'entry', count: 120, items: entries(120) }] }] };
+  const model = parseSettings(JSON.stringify(settings));
+  assert.deepEqual(shownRows(model.review[0].rows, 50).rows.map((fit) => fit.entries), [0, 49]);
+  assert.equal(shownRows(model.review[0].rows, 50).hidden, 71);
+
+  const { root } = run(settings);
+  assert.equal(boxes(root, /^g0r/).length, 50);
+  button(root, 'Show more (71 left)').listeners.click();
+  assert.equal(boxes(root, /^g0r/).length, 100);
+  button(root, 'Show more (21 left)').listeners.click();
+  assert.equal(boxes(root, /^g0r/).length, 121);
+  assert.doesNotMatch(root.textContent, /Show more|not listed one by one/);
+});
+
+test('entries past the ones Migratiq listed are counted, and the group waits for its own tick', () => {
+  const [group] = parseSettings(JSON.stringify({ v: 2, source: 'contentful', review: [{ id: 'type:big', simplified: 1200, unit: 'entry',
+    reasons: [{ code: 'ref_missing', fieldId: 'author', kind: 'entry', count: 1200, items: [{ sourceId: 'e-1', targetId: 'big-e-1' }, { sourceId: 'e-2', targetId: 'big-e-2' }] }] }] })).review;
+  assert.equal(group.rows[0].title, '1,200 simplified entries');
+  assert.deepEqual([group.size, group.ticks.length, group.unlisted], [1200, 2, 1198]);
+});
+
+test('ticks made while a write is on its way go to Flotiq together', async () => {
+  const { root, patched } = run(example());
+  for (const name of ['g0r0', 'g0r1', 'g0r2e0', 'g0r2e1']) set(box(root, name), true);
+  await tick();
+  assert.equal(patched.length, 2);
+  assert.equal(JSON.parse(patched[0].data.settings).progress.items.length, 1);
+  assert.equal(JSON.parse(patched[1].data.settings).progress.items.length, 4);
 });
 
 test('progress goes to the plugin object in Flotiq, in the order it was made', async () => {
   const settings = example();
   const { root, patched } = run(settings);
-  const boxes = all(root, (el) => el.tag === 'input');
-  boxes[0].checked = true;
-  boxes[0].listeners.change();
-  all(root, (el) => el.tag === 'input')[1].checked = true;
-  all(root, (el) => el.tag === 'input')[1].listeners.change();
+  set(groupBoxes(root)[0], true);
+  set(groupBoxes(root)[1], true);
   await tick();
   assert.equal(patched.length, 2);
   assert.equal(patched[0].id, PLUGIN.id);
@@ -570,10 +775,10 @@ test('more than 50 rows in a group wait behind "Show more"', () => {
   settings.review = [{ id: 'type:big', label: 'Big', skipped: 75, simplified: 0, skippedItems: Array.from({ length: 60 }, (_, i) => ({ kind: 'entry', sourceId: `e-${i}`, error: 'ITEM_INVALID', issues: [] })), skippedMore: 15 }];
   const { root } = run(settings);
   assert.equal(all(root, (el) => el.className === 'mq-mono').length, 50);
-  button(root, 'Show 10 more').listeners.click();
+  button(root, 'Show more (10 left)').listeners.click();
   assert.equal(all(root, (el) => el.className === 'mq-mono').length, 60);
   // Migratiq lists the first skipped items of a long group and counts the rest
-  assert.match(root.textContent, /15 more skipped items are not listed here/);
+  assert.match(root.textContent, /15 items are not listed one by one, so tick the whole group/);
 });
 
 test('text from settings never goes in as HTML', () => {
