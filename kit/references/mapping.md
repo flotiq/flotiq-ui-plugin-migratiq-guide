@@ -20,7 +20,8 @@ Written by Migratiq for one migration. It holds names and shapes only, never key
       ],
       "notes": [
         { "field": "body", "issue": "rich_text_simplified", "entries": 3 }
-      ]
+      ],
+      "skippedEntries": 1                       // entries of this type that are not in Flotiq
     }
   ],
   "skippedTypes": [{ "source": "experiment", "label": "Experiment", "reason": "left_out" }],
@@ -63,7 +64,12 @@ The HTML is the old document converted: headings, paragraphs, lists, links, quot
 
 ### Media
 
-A media object (`_media`) has `id`, `fileName`, `extension`, `mimeType` and more; the generated `flotiq-api.d.ts` lists them all. The old title and description of a file were not moved: use the text of the object that shows the image (such as an article's title) as `alt`, or the alt text the code already had. Images inside rich text kept their `alt`.
+A media object (`_media`) has `id`, `fileName`, `extension`, `mimeType`, `alt`, `title` and more; the generated `flotiq-api.d.ts` lists them all. Two texts of the old file were moved:
+
+* `alt` is the alternative text: `alt` of a Payload file; the description of a Contentful asset or, when it had none, its title.
+* `title` is the text the old CMS kept with the file: the caption of a Payload file as plain text, one line for each paragraph, without its links and formatting; the title of a Contentful asset.
+
+Either one is missing when the old file had no such text, and both are missing in a Space migrated before these texts were moved. So read them with a fallback: for `alt`, the text of the object that shows the image (such as an article's title); a caption is rendered only when `title` is set. Other texts of a file, such as custom fields of a Payload upload collection, were not moved. Images inside rich text kept their `alt`.
 
 ## Notes and skipped items
 
@@ -74,5 +80,13 @@ A media object (`_media`) has `id`, `fileName`, `extension`, `mimeType` and more
 | `field_as_json` | Nested too deep, so it became JSON text (`jsonText`). |
 | `rich_text_simplified` | Some formatting had no HTML match and became plain text. |
 | `value_invalid` | Some values didn't match their field and were left out. |
+| `field_blocked` | The field held text such as `${…}` or `{{…}}`, which the firewall in front of Flotiq stops, so those entries were saved without it. Code reading it gets nothing for them. |
+| `value_other_language` | Those entries had no value in the main language, so the field holds the value of another language. |
 
 `entries` counts the entries it applies to; `null` means it is about the type's model. `skippedTypes` were not migrated at all: `left_out` by the user, or `failed` to be created. `skippedFiles` counts files that didn't reach Flotiq.
+
+`skippedEntries` counts the entries of a type that didn't reach Flotiq, although the type did. The file doesn't say which: compare a list with the old CMS when you need to know. A relation to such an entry is empty, and a copy of its data elsewhere (a search index, a list of links) may still point at it. A file written before this field existed has no `skippedEntries`: treat it as unknown, not as 0.
+
+## Order and dates
+
+`internal.createdAt` and `internal.updatedAt` are the time of the migration, not of the old entry, and many objects share the same second. Order lists by a date field of the content (such as `publishedAt`), not by `internal.createdAt`. Dates have no seconds, so two entries of the same minute can swap places: break ties in code (for example by `slug`) where the order must be stable.

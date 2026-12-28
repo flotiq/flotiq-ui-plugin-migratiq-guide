@@ -26,7 +26,8 @@ Only one language was migrated: the one the user chose. Drop `locale` parameters
 | `entry.fields.relatedPosts.map(...)` | `object.relatedPosts?.map(...)`, hydrated; items whose target wasn't migrated are absent |
 | `asset.fields.file.url` (`//images.ctfassets.net/…`) | `flotiq.helpers.getMediaUrl(media)` on the hydrated media object; `{ width, height }` to resize |
 | `asset.fields.file.details.image.width` | `media.width` |
-| `asset.fields.title`, `asset.fields.description` | Not migrated; use the parent object's text as `alt` |
+| `asset.fields.title` | `media.title`; may be missing |
+| `asset.fields.description` | `media.alt`, which holds the title when the description was empty; may be missing, see the mapping reference |
 | `entry.fields.location` (`{ lat, lon }`) | Same shape |
 | `client.withoutUnresolvableLinks` | Not needed: missing links were left out during the migration |
 | `includes.Entry` / `includes.Asset` lookups by hand | `hydrate` |
@@ -62,14 +63,14 @@ Replace each query with SDK calls; the collections and links resolve the same wa
 | `heroImage { url width height }` | `getMediaUrl(heroImage[0])`, `heroImage[0].width` |
 | `body { json links { … } }` | `body` (HTML string, see rich text) |
 | `sys { id publishedAt }` | `id`, `internal.updatedAt` |
-| `preview: true` | Draft mode with the addon (below) |
+| `preview: true` | Draft mode with a preview client (below) |
 
 Remove the GraphQL client, `.graphql` files and codegen config for Contentful only when nothing else uses them.
 
 ## Preview, revalidation and images
 
-* **Preview** (`preview.contentful.com`, `CONTENTFUL_PREVIEW_ACCESS_TOKEN`, a draft route checking a secret): with `@flotiq/nextjs-addon` the middleware reads drafts while Next.js draft mode is on. Keep the project's draft route, but drop its Contentful calls; it should check `FLOTIQ_CLIENT_AUTH_KEY` (a random secret the user sets) and call `(await draftMode()).enable()`.
-* **Revalidation** (a route called by a Contentful webhook): keep the route and its secret check, revalidate the tag `flotiq-content` (or `flotiq-content-<type>` for one type) and tell the user to add a Flotiq webhook calling it.
+* **Preview** (`preview.contentful.com`, `CONTENTFUL_PREVIEW_ACCESS_TOKEN`, a draft route checking a secret): keep the project's draft route, but drop its Contentful calls; it should check `FLOTIQ_CLIENT_AUTH_KEY` (a random secret the user sets) and call `(await draftMode()).enable()`. The shared client reads published objects only: where the old code switched to the preview client, read with a second Flotiq client while `(await draftMode()).isEnabled`, one whose middleware adds the `x-mode: preview` header and `cache: "no-store"`.
+* **Revalidation** (a route called by a Contentful webhook): the Contentful webhook no longer fires for Flotiq edits, so the pages and caches it cleared get 60 seconds (SKILL.md, step 3). Keep the route for the optional Flotiq webhook: same path, the checks and calls from "Webhook for instant updates" in SKILL.md.
 * **Images**: in `next.config.*` replace `images.ctfassets.net` (and `downloads.ctfassets.net`, `videos.ctfassets.net`) with `api.flotiq.com`, path `/image/**`. A custom `loader` that added Contentful's `?w=` parameters: replace it with `getMediaUrl(media, { width })` or drop it.
 
 ## Variables

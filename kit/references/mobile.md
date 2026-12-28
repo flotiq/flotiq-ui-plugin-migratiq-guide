@@ -1,8 +1,8 @@
 # A mobile app: Flotiq over REST, without the website SDK
 
-Use this guide when the project is a mobile app: React Native or Expo, iOS (Swift), Android (Kotlin or Java) or Flutter. It replaces steps 2, 3, 6 and 7 of the workflow in [`SKILL.md`](../SKILL.md); the rules, the inventory, the shape changes and the summary stay the same.
+Use this guide when the project is a mobile app: React Native or Expo, iOS (Swift), Android (Kotlin or Java) or Flutter. It replaces steps 2, 3, 4, 7 and 8 of the workflow in [`SKILL.md`](../SKILL.md); the rules, the inventory, the shape changes and the summary stay the same.
 
-The Flotiq SDK and `@flotiq/nextjs-addon` are made for websites: they read `process.env` on a server and hook into Next.js. Don't install them in a mobile app. Call the REST API with the HTTP client the app already uses (`fetch`, `URLSession`, OkHttp or Retrofit, `http` or `dio`), behind one small module, and keep the app's screens, models and navigation as they are.
+The Flotiq SDK is made for websites: it reads `process.env` on a server. Don't install it in a mobile app. Call the REST API with the HTTP client the app already uses (`fetch`, `URLSession`, OkHttp or Retrofit, `http` or `dio`), behind one small module, and keep the app's screens, models and navigation as they are.
 
 ## The key ships with the app
 
@@ -26,7 +26,7 @@ Add the variable, empty and with a comment, wherever the project lists the old o
 Every call is a `GET` to `https://api.flotiq.com` with two headers:
 
 * `X-AUTH-TOKEN: <the key>`; never put the key in the URL, which ends up in logs;
-* `x-visibility: public`, so only published objects come back, the same as the website SDK does outside draft mode.
+* `x-visibility: public`, so only published objects come back, the same ones a website reads through the SDK.
 
 | What | Request |
 |---|---|
