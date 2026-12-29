@@ -275,10 +275,10 @@ test('wrong shapes in settings do not break the guide', () => {
 
   // Listed entries of any shape: the ones without an ID are left out, and the row still counts them
   const [row] = parseSettings(JSON.stringify({ v: 2, source: 'payload', review: [{ id: 'type:b', simplified: 4, reasons: [
-    { code: 'ref_missing', kind: 'entry', count: 4, items: [null, 'x', {}, { sourceId: 7 }, { sourceId: 'b-1', targetId: ['x'] }] },
+    { code: 'ref_missing', kind: 'entry', count: 4, items: [null, 'x', {}, { sourceId: 7 }, { sourceId: 'b-1', targetId: ['x'], languages: 'de' }] },
   ] }] })).review[0].rows;
   assert.equal(row.title, '4 simplified entries');
-  assert.deepEqual(row.entries, [{ tick: 'item:entry:b:b-1', id: 'b-1', link: '' }]);
+  assert.deepEqual(row.entries, [{ tick: 'item:entry:b:b-1', id: 'b-1', link: '', languages: [] }]);
 });
 
 test('the audience follows the answer about where the content is used', () => {
@@ -354,6 +354,63 @@ test('simplified rows count their items, and a type alone is named', () => {
   assert.deepEqual([refused.title, refused.text], ['2 simplified entries', 'Flotiq refused its links or its publication, so it may be unpublished or without links. Open it in Flotiq, check its links and publish it.']);
   assert.deepEqual([type.title, type.code], ['Simplified type', 'post']);
   assert.deepEqual([files.title, files.text], ['1,200 simplified files', 'The link in a field is empty, because its target is missing or unpublished. Set a field in Flotiq once its target is there.']);
+});
+
+test('an entry with one reason in several languages stands once, with the languages next to it', () => {
+  const settings = { v: 2, source: 'contentful', review: [{ id: 'type:article', label: 'Article', targetType: 'article', simplified: 3, unit: 'entry', reasons: [
+    { code: 'rich_text_simplified', fieldId: 'body', kind: 'entry', count: 3, items: [
+      { sourceId: 'article-001', targetId: 'article-article-001', languages: ['en', 'de'] },
+      { sourceId: 'article-002', targetId: 'article-article-002', languages: ['de', 'de', 7, ''] },
+      { sourceId: 'article-003', targetId: 'article-article-003', languages: ['en'] },
+    ] },
+    // No translation has this one, so it names no languages
+    { code: 'ref_missing', fieldId: 'author', kind: 'entry', count: 1, items: [{ sourceId: 'article-003', targetId: 'article-article-003' }] },
+  ] }] };
+  const [body, author] = parseSettings(JSON.stringify(settings)).review[0].rows;
+  assert.equal(body.title, '3 simplified entries');
+  assert.equal(body.text, 'Some formatting in body became plain text. Check the formatting of body in Flotiq. The codes next to an entry are the languages to check.');
+  assert.deepEqual(body.entries.map((entry) => [entry.id, entry.languages]), [['article-001', ['en', 'de']], ['article-002', ['de']], ['article-003', ['en']]]);
+  assert.equal(author.text, 'The link in author is empty, because its target is missing or unpublished. Set author in Flotiq once its target is there.');
+  assert.deepEqual(author.entries.map((entry) => entry.languages), [[]]);
+
+  const { root } = run(settings);
+  const tags = all(root, (el) => el.tag === 'abbr').map((el) => [el.textContent, el.attrs.title]);
+  assert.deepEqual(tags, [['en', 'English (en)'], ['de', 'German (de)'], ['de', 'German (de)'], ['en', 'English (en)']]);
+  // The tags are a part of the name of the box, after the ID
+  assert.equal(box(root, 'g0r0e0').tag, 'input');
+  assert.match(root.textContent, /article-001ende/);
+});
+
+test('settings that list an entry once for each language show it once and count it once', () => {
+  // What Migratiq wrote before it grouped the languages: 2 entries, one of them in two languages
+  const settings = { v: 2, source: 'contentful', review: [{ id: 'type:article', label: 'Article', targetType: 'article', simplified: 2, unit: 'entry', reasons: [
+    { code: 'rich_text_simplified', fieldId: 'body', kind: 'entry', count: 3, items: [
+      { sourceId: 'article-001', targetId: 'article-article-001' },
+      { sourceId: 'article-001', targetId: 'article-article-001' },
+      { sourceId: 'article-002', targetId: 'article-article-002' },
+    ] },
+  ] }] };
+  const [group] = parseSettings(JSON.stringify(settings)).review;
+  assert.equal(group.rows[0].title, '2 simplified entries');
+  assert.deepEqual(group.rows[0].entries.map((entry) => entry.id), ['article-001', 'article-002']);
+  assert.deepEqual([group.size, group.ticks.length, group.unlisted], [2, 2, 0]);
+  const { root } = run(settings);
+  assert.equal(boxes(root, /^g0r0e\d+$/).length, 2);
+  assert.equal(all(root, (el) => el.tag === 'a' && el.textContent === 'Edit in Flotiq').length, 2);
+  // A long list is cut by Migratiq, so the entries past it stay in the count
+  const cut = parseSettings(JSON.stringify({ v: 2, source: 'contentful', review: [{ id: 'type:article', simplified: 300, unit: 'entry', reasons: [
+    { code: 'rich_text_simplified', fieldId: 'body', kind: 'entry', count: 400, items: [{ sourceId: 'a' }, { sourceId: 'a' }, { sourceId: 'b' }] },
+  ] }] })).review[0];
+  assert.equal(cut.rows[0].title, '399 simplified entries');
+});
+
+test('a field filled from another language and a skipped item with a problem in a translation have their sentences', () => {
+  const [row] = rows({ reasons: [{ code: 'value_other_language', fieldId: 'title', kind: 'entry', count: 1 }] });
+  assert.equal(row.text, 'title was empty in the main language, so it holds the value of another language. Translate title into the main language in Flotiq.');
+  assert.equal(
+    skippedText({ kind: 'entry', error: 'ITEM_INVALID', issues: [{ code: 'value_invalid', fieldId: 'price' }, { code: 'value_invalid', fieldId: 'price', locale: 'de-DE' }] }),
+    'The value in price doesn\u2019t match the field type. The value in price (German (de-DE) translation) doesn\u2019t match the field type. Correct price in Contentful, then add this entry in Flotiq by hand.',
+  );
 });
 
 test('a code this plugin does not know gets a general sentence, also when it is a name every object has', () => {
