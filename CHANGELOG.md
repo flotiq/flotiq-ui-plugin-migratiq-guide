@@ -5,11 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.5.1]
+## [0.6.1]
 
 ### Changed
 
 - The skill of the AI kit is the one Migratiq gives out now. It installs the Flotiq SDK alone, keeps the site's cache and gives 60 seconds to a cache only the old CMS used to clear, prepares a webhook for instant updates without creating it, and tells the user up front which types have fewer entries in Flotiq. Its guides also cover the alternative text and title of files, the order of lists and dates, and the notes `field_blocked` and `value_other_language`
+
+## [0.6.0]
+
+### Changed
+
+- Dependabot updates: actions/checkout 7.0.1, actions/setup-node 7.2.0, actions/upload-artifact 7.0.2, actions/download-artifact 8.0.2, flotiq/check-changelog-and-version 1.1.2 #26360. Pinned actions stay pinned to a commit
 
 ## [0.5.0]
 
