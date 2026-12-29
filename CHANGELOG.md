@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0]
+
+### Added
+
+- An entry that has the same reason in several languages names them next to its ID, as codes of Flotiq with the main language first. Migratiq writes them into format 2 as `languages` of an item. The row then ends with "The codes next to an entry are the languages to check."
+- The sentence for a field that was empty in the main language and holds the value of another one (`value_other_language`)
+- A skipped item with a problem in a translation names the language in its sentence, as step 8 of Migratiq does
+
+### Changed
+
+- The skill of the AI kit is the one Migratiq gives out now. It reads the other languages of an object from `__translations`, answers what a trial run on the Payload demo had to guess (the fields of each block in `mapping.json`, captions, the Open Graph image), tells an embedded entry from a link in rich text and puts the address of Flotiq before links to files too, reads what lies deeper than two levels and every page of a list, and says that a site built to static files shows a change after its next build
+
+### Fixed
+
+- An entry with the same reason in several languages was listed once for each language, with the same link, and the row counted it as many times. It is listed and counted once now, also for settings Migratiq wrote before it grouped the languages
+
 ## [0.5.1]
 
 ### Changed
