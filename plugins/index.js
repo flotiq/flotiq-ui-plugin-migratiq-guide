@@ -983,9 +983,9 @@
       redraw = data && typeof data.rerender === 'function' ? data.rerender : null;
       load();
       if (!model) return null;
-      // `position: 'start'` asks the panel to pin the guide above the other dashboard sections, out of the
+      // `pinned: true` asks the panel to pin the guide above the other dashboard sections, out of the
       // dashboard customization. A panel that doesn't know the field ignores it and adds the guide at the end.
-      const section = { id: PLUGIN.id, label: 'After migration', content: root, position: 'start' };
+      const section = { id: PLUGIN.id, label: 'After migration', content: root, pinned: true };
       // The panel keeps the section in the dashboard once it was there, and shows "plugin disabled"
       // when it gets nothing for it. A hidden guide stays registered and only says it isn't visible.
       // A panel that pins the guide takes it off at once when it isn't visible, so a guide hidden

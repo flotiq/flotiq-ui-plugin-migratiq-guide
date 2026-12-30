@@ -460,11 +460,11 @@ test('no migration in settings: nothing on the dashboard', () => {
 
 test('the section has the fields the panel reads', () => {
   const { section, root } = run(example());
-  assert.deepEqual(Object.keys(section).sort(), ['content', 'id', 'label', 'position', 'visible']);
+  assert.deepEqual(Object.keys(section).sort(), ['content', 'id', 'label', 'pinned', 'visible']);
   assert.equal(section.id, PLUGIN.id);
   assert.equal(section.visible, true);
   // Asks the panel for the place above the other dashboard sections
-  assert.equal(section.position, 'start');
+  assert.equal(section.pinned, true);
   const text = root.textContent;
   assert.match(text, /Step 1 of 3/);
   assert.match(text, /Finish your move to Flotiq/);
@@ -818,12 +818,12 @@ test('a hidden guide stays registered, but not visible', async () => {
   assert.match(root.textContent, /^This guide is hidden\./);
   const hiddenNow = fire();
   assert.equal(hiddenNow.visible, true);
-  assert.equal(hiddenNow.position, 'start');
+  assert.equal(hiddenNow.pinned, true);
   // Nothing for a section the panel already knows makes it show "plugin disabled"
   const fresh = run({ ...example(), progress: { ...done, hidden: true } }).section;
   assert.equal(fresh.id, PLUGIN.id);
   assert.equal(fresh.visible, false);
-  assert.equal(fresh.position, 'start');
+  assert.equal(fresh.pinned, true);
   assert.equal(fresh.content.textContent, '');
 
   button(root, 'Show it again').listeners.click();

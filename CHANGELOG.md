@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The guide asks the panel for the place above the other dashboard sections, with `position: 'start'` in the section it returns. A panel that knows the field pins the guide there and keeps it out of the dashboard customization. An older panel ignores the field and shows the guide after the other sections, as before
+- The guide asks the panel for the place above the other dashboard sections, with `pinned: true` in the section it returns. A panel that knows the field pins the guide there and keeps it out of the dashboard customization. An older panel ignores the field and shows the guide after the other sections, as before
 
 ### Changed
 
