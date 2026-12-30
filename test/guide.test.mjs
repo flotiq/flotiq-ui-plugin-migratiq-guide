@@ -460,9 +460,11 @@ test('no migration in settings: nothing on the dashboard', () => {
 
 test('the section has the fields the panel reads', () => {
   const { section, root } = run(example());
-  assert.deepEqual(Object.keys(section).sort(), ['content', 'id', 'label', 'visible']);
+  assert.deepEqual(Object.keys(section).sort(), ['content', 'id', 'label', 'position', 'visible']);
   assert.equal(section.id, PLUGIN.id);
   assert.equal(section.visible, true);
+  // Asks the panel for the place above the other dashboard sections
+  assert.equal(section.position, 'start');
   const text = root.textContent;
   assert.match(text, /Step 1 of 3/);
   assert.match(text, /Finish your move to Flotiq/);
@@ -797,7 +799,8 @@ test('the guide can be hidden from the start, for people who finished in Migrati
   assert.equal(saved.at(-1).progress.hidden, true);
   assert.deepEqual(saved.at(-1).progress.checked, [], 'hiding ticks nothing off');
   assert.match(root.textContent, /^This guide is hidden\./);
-  assert.equal(fire().visible, false);
+  // A panel that pins the guide would take it off at once, and "Show it again" with it
+  assert.equal(fire().visible, true);
 
   button(root, 'Show it again').listeners.click();
   await tick();
@@ -811,13 +814,16 @@ test('a hidden guide stays registered, but not visible', async () => {
   button(root, 'Hide this guide').listeners.click();
   await tick();
   assert.equal(saved.at(-1).progress.hidden, true);
-  // Until the page is reloaded the panel keeps the heading, so one line stays under it
+  // Until the page is reloaded one line stays under the heading, so the section is still visible
   assert.match(root.textContent, /^This guide is hidden\./);
+  const hiddenNow = fire();
+  assert.equal(hiddenNow.visible, true);
+  assert.equal(hiddenNow.position, 'start');
   // Nothing for a section the panel already knows makes it show "plugin disabled"
-  assert.equal(fire().visible, false);
   const fresh = run({ ...example(), progress: { ...done, hidden: true } }).section;
   assert.equal(fresh.id, PLUGIN.id);
   assert.equal(fresh.visible, false);
+  assert.equal(fresh.position, 'start');
   assert.equal(fresh.content.textContent, '');
 
   button(root, 'Show it again').listeners.click();

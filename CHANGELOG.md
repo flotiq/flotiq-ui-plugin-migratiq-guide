@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0]
+
+### Added
+
+- The guide asks the panel for the place above the other dashboard sections, with `position: 'start'` in the section it returns. A panel that knows the field pins the guide there and keeps it out of the dashboard customization. An older panel ignores the field and shows the guide after the other sections, as before
+
+### Changed
+
+- After "Hide this guide" the section stays visible until the page is reloaded, so the line with "Show it again" stays also in a panel that pins the guide. Before, the plugin said at once that the section isn't visible, and a panel that pins it would take the way back away with it
+
 ## [0.7.0]
 
 ### Added

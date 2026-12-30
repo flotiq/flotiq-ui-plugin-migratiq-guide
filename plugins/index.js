@@ -17,7 +17,7 @@
     id: 'flotiq.migratiq-guide',
     name: 'Migratiq Guide',
     description: 'Shows the steps left after a migration made with Migratiq on the dashboard of the Space.',
-    version: '0.7.0',
+    version: '0.8.0',
     // The plugin saves progress in its own settings object; the same entry is in plugin-manifest.json
     permissions: [{ type: 'CO', ctdName: '_plugin_settings', canUpdate: true }],
   };
@@ -798,6 +798,8 @@
     let model = null;
     let loaded = false;
     let redraw = null;
+    // True from "Hide this guide" until the page is reloaded: the line with "Show it again" stays that long
+    let hiddenHere = false;
 
     /** One copy per Space and migration, so a new migration starts with a clean list. */
     const localKey = () => {
@@ -954,6 +956,7 @@
       },
       hide: () => {
         model.progress.hidden = true;
+        hiddenHere = true;
         save();
         // The panel takes the section off the dashboard only after a reload. Until then its heading
         // stays, so it gets one line that says what happened and a way back.
@@ -964,6 +967,7 @@
       },
       show: () => {
         model.progress.hidden = false;
+        hiddenHere = false;
         save();
         render();
         askPanel();
@@ -979,14 +983,19 @@
       redraw = data && typeof data.rerender === 'function' ? data.rerender : null;
       load();
       if (!model) return null;
+      // `position: 'start'` asks the panel to pin the guide above the other dashboard sections, out of the
+      // dashboard customization. A panel that doesn't know the field ignores it and adds the guide at the end.
+      const section = { id: PLUGIN.id, label: 'After migration', content: root, position: 'start' };
       // The panel keeps the section in the dashboard once it was there, and shows "plugin disabled"
       // when it gets nothing for it. A hidden guide stays registered and only says it isn't visible.
-      if (model.progress.hidden) return { id: PLUGIN.id, label: 'After migration', content: root, visible: false };
+      // A panel that pins the guide takes it off at once when it isn't visible, so a guide hidden
+      // a moment ago stays visible until the reload: its one line with "Show it again" is the way back.
+      if (model.progress.hidden) return { ...section, visible: hiddenHere };
       addStyle();
       if (!ui.open) ui.open = firstOpen(model);
       render();
       // Field names read by the panel were found by test T0-18; Flotiq's docs don't describe them
-      return { id: PLUGIN.id, label: 'After migration', content: root, visible: true };
+      return { ...section, visible: true };
     });
   }
 
