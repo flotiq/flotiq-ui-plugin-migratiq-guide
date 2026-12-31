@@ -12,10 +12,12 @@ export async function bundle() {
   const result = await build({
     entryPoints: [join(ROOT, 'plugins', 'index.js')],
     bundle: true,
-    // One script that runs when the panel loads it and leaves no names behind
-    format: 'iife',
-    // Modules are always strict, a plain script is not, so the script says it
-    banner: { js: '"use strict";' },
+    // One function that runs when the panel loads the script and leaves no names behind. The panel runs
+    // the script inside `with (window) { … }`, where "use strict" at the top of a script does nothing,
+    // so the function that says it is written here, as the one-file plugin had it.
+    format: 'esm',
+    banner: { js: "(function () {\n'use strict';" },
+    footer: { js: '})();' },
     // The style sheet goes in as text; plugins/index.js adds it to the page
     loader: { '.css': 'text' },
     // Not minified: a release stays a script a person can read

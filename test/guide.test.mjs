@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveObjectURL } from 'node:buffer';
-import { runInThisContext } from 'node:vm';
 import { bundle } from '../scripts/bundle.mjs';
 import { KIT_FILES, kitModule, writtenModule } from '../scripts/kit.mjs';
 import { editLink } from '../common/items.js';
@@ -861,15 +860,13 @@ test('text from settings never goes in as HTML', () => {
 
 test('the built script registers the plugin, adds the section and its styles', async () => {
   const script = await bundle();
-  /** Runs the script as the panel does, with `window` as given. */
+  /** Runs the script as the panel does (`runPluginCode` in flotiq-frontend), with `window` as given. */
   const load = (window) => {
-    globalThis.window = window;
-    try {
-      runInThisContext(script);
-    } finally {
-      delete globalThis.window;
-    }
+    window.window = window;
+    new Function(`with (this) {\n${script}\n}`).call(window);
   };
+  // The script is strict inside, also where the panel wraps it in `with`
+  assert.match(script, /^\(function \(\) \{\n'use strict';/);
 
   // The panel is ready: the plugin registers at once
   const added = [];
