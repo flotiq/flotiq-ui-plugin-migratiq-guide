@@ -18,7 +18,7 @@ export function switchBody(model, act) {
   return [
     h('p', {}, mobile
       ? `Your app still reads from ${sourceName}. We don\u2019t have an AI kit for mobile apps yet, so your developers switch it by hand.`
-      : `Your website still reads from ${sourceName}. The AI kit lets your coding assistant switch a Next.js project to the Flotiq SDK.`),
+      : `Your website still reads from ${sourceName}. The AI kit lets your coding assistant switch it to the Flotiq SDK. It covers Next.js, other frameworks and static sites.`),
     block(mobile ? 'Download the list of names' : 'Download the AI kit',
       h('p', {}, mobile
         ? `It pairs every type and field in ${sourceName} with its name in Flotiq.`
