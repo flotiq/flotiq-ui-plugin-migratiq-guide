@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - After "Hide this guide" the section stays visible until the page is reloaded, so the line with "Show it again" stays also in a panel that pins the guide. Before, the plugin said at once that the section isn't visible, and a panel that pins it would take the way back away with it
+- The source is split into modules, laid out as in other Flotiq plugins: `plugins/index.js` registers the plugin, `plugins/dashboard-section/` holds the guide and `common/` what does not depend on the page. esbuild, the only package, puts them into the same single script as before, not minified. Nothing changes in how the guide looks or works
+- The version and the permissions of the plugin are read from `plugin-manifest.json`, so a release changes the version in two files, not three
 
 ## [0.7.0]
 

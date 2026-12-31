@@ -18,17 +18,20 @@ Progress is saved in the plugin settings, so everyone in the Space sees the same
 
 ## Development
 
-The plugin is one file, `plugins/index.js`, with no packages, so there is nothing to install. Node 22 or newer.
+Node 22 or newer. The only package is esbuild, which puts the modules into the one script the panel loads.
 
-1. `yarn start` - serves the plugin and a preview page from `http://localhost:3053`
-2. `yarn test` - runs the tests
-3. `yarn build` - builds `dist/index.js` and `dist/plugin-manifest.json`
+1. `yarn install --frozen-lockfile --ignore-scripts` - installs esbuild in the version from `yarn.lock`
+2. `yarn start` - serves the plugin and a preview page from `http://localhost:3053`
+3. `yarn test` - runs the tests
+4. `yarn build` - builds `dist/index.js` and `dist/plugin-manifest.json`
+
+The code is laid out as in other Flotiq plugins: `plugins/index.js` registers the plugin, `plugins/dashboard-section/` holds the guide, and `common/` holds what does not depend on the page (settings, texts, the AI kit). After a change in `kit/`, run `node scripts/kit.mjs`.
 
 ## Releases
 
 Every push to `main` runs the tests and the build, and attaches `<version>.tar.gz` to the GitHub release of the version from `plugin-manifest.json`. A version is released once.
 
-To release a new version, change the version in `plugin-manifest.json`, `package.json` and `plugins/index.js`, and add an entry to `CHANGELOG.md`.
+To release a new version, change the version in `plugin-manifest.json` and `package.json`, and add an entry to `CHANGELOG.md`.
 
 ## Collaborating
 
