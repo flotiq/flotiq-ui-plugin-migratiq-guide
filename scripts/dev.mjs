@@ -10,13 +10,13 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { bundle } from './bundle.mjs';
 
 const PORT = 3053;
 const ROOT = join(import.meta.dirname, '..');
 
 const FILES = {
   '/': ['preview/index.html', 'text/html; charset=utf-8'],
-  '/index.js': ['plugins/index.js', 'text/javascript; charset=utf-8'],
   '/plugin-manifest.json': ['plugin-manifest.json', 'application/json; charset=utf-8'],
   '/settings.json': ['examples/settings.json', 'application/json; charset=utf-8'],
 };
@@ -54,11 +54,12 @@ const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, `http://localhost:${PORT}`);
   if (req.method === 'OPTIONS') return res.writeHead(204, HEADERS).end();
   const file = FILES[pathname];
-  const known = file || pathname === '/plugin-object.json';
-  if (!known || (req.method !== 'GET' && req.method !== 'HEAD')) return res.writeHead(404, HEADERS).end('Not found');
+  // Made on request: the script is built again each time, so a reload shows the last saved change
+  const made = { '/index.js': [bundle, 'text/javascript; charset=utf-8'], '/plugin-object.json': [pluginObject, 'application/json; charset=utf-8'] }[pathname];
+  if (!(file || made) || (req.method !== 'GET' && req.method !== 'HEAD')) return res.writeHead(404, HEADERS).end('Not found');
   try {
-    const body = file ? await readFile(join(ROOT, file[0])) : await pluginObject();
-    const type = file ? file[1] : 'application/json; charset=utf-8';
+    const body = file ? await readFile(join(ROOT, file[0])) : await made[0]();
+    const type = file ? file[1] : made[1];
     res.writeHead(200, { ...HEADERS, 'Content-Type': type }).end(req.method === 'HEAD' ? undefined : body);
     console.log(`${new Date().toLocaleTimeString()} ${req.method} ${pathname}`);
   } catch (error) {

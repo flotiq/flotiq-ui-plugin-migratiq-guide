@@ -1,10 +1,17 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveObjectURL } from 'node:buffer';
-import { KIT_FILES, kitBlock, scriptBlock } from '../scripts/kit.mjs';
+import { bundle } from '../scripts/bundle.mjs';
+import { KIT_FILES, kitModule, writtenModule } from '../scripts/kit.mjs';
+import { editLink } from '../common/items.js';
+import { kitFiles, mappingText } from '../common/kit/kit-files.js';
+import { zip } from '../common/kit/zip.js';
+import { PLUGIN } from '../common/plugin-info.js';
+import { parseSettings } from '../common/settings-parser.js';
+import { createDashboardSection } from '../plugins/dashboard-section/index.js';
+import { checkCounts, firstOpen, isDone, isLocked, shownRows, stepsOf } from '../plugins/dashboard-section/lib/progress.js';
 
 const ROOT = join(import.meta.dirname, '..');
 const example = () => JSON.parse(readFileSync(join(ROOT, 'examples', 'settings.json'), 'utf8'));
@@ -90,14 +97,10 @@ Object.defineProperty(globalThis, 'localStorage', {
   value: { getItem: (key) => (local.has(key) ? local.get(key) : null), setItem: (key, value) => local.set(key, value) },
 });
 
-const { PLUGIN, parseSettings, stepsOf, isDone, isLocked, firstOpen, checkCounts, shownRows, editLink, start, kitFiles, zip, mappingText } = createRequire(import.meta.url)('../plugins/index.js');
-
-/** Starts the plugin the way the panel does and fires the dashboard event once. */
+/** Starts the section the way the plugin does and fires the dashboard event once. */
 function run(settings, { saveFails = false, patchFails = false, noClient = false } = {}) {
   const saved = [];
   const patched = [];
-  let listener;
-  const handler = { on: (event, fn) => { assert.equal(event, 'flotiq.dashboard.section::add'); listener = fn; } };
   const globals = {
     getPluginSettings: () => (settings === null ? '' : typeof settings === 'string' ? settings : JSON.stringify(settings)),
     setPluginSettings: (text) => {
@@ -115,7 +118,8 @@ function run(settings, { saveFails = false, patchFails = false, noClient = false
       },
     },
   };
-  start(handler, client, globals);
+  // The styles are added by plugins/index.js, which the test of the built script covers
+  const listener = createDashboardSection(client, globals, () => {});
   const fire = () => listener({ rerender: () => {} });
   const section = fire();
   return { section, root: section && section.content, saved, patched, fire };
@@ -197,7 +201,7 @@ function crcOf(bytes) {
 }
 
 test('the skill in the script is the one in kit/', async () => {
-  assert.equal(await scriptBlock(), await kitBlock(), 'run: node scripts/kit.mjs');
+  assert.equal(await writtenModule(), await kitModule(), 'run: node scripts/kit.mjs');
 });
 
 test('the kit is an archive with the skill and the mapping.json of this migration', () => {
@@ -460,9 +464,11 @@ test('no migration in settings: nothing on the dashboard', () => {
 
 test('the section has the fields the panel reads', () => {
   const { section, root } = run(example());
-  assert.deepEqual(Object.keys(section).sort(), ['content', 'id', 'label', 'visible']);
+  assert.deepEqual(Object.keys(section).sort(), ['content', 'id', 'label', 'pinned', 'visible']);
   assert.equal(section.id, PLUGIN.id);
   assert.equal(section.visible, true);
+  // Asks the panel for the place above the other dashboard sections
+  assert.equal(section.pinned, true);
   const text = root.textContent;
   assert.match(text, /Step 1 of 3/);
   assert.match(text, /Finish your move to Flotiq/);
@@ -797,7 +803,8 @@ test('the guide can be hidden from the start, for people who finished in Migrati
   assert.equal(saved.at(-1).progress.hidden, true);
   assert.deepEqual(saved.at(-1).progress.checked, [], 'hiding ticks nothing off');
   assert.match(root.textContent, /^This guide is hidden\./);
-  assert.equal(fire().visible, false);
+  // A panel that pins the guide would take it off at once, and "Show it again" with it
+  assert.equal(fire().visible, true);
 
   button(root, 'Show it again').listeners.click();
   await tick();
@@ -811,13 +818,16 @@ test('a hidden guide stays registered, but not visible', async () => {
   button(root, 'Hide this guide').listeners.click();
   await tick();
   assert.equal(saved.at(-1).progress.hidden, true);
-  // Until the page is reloaded the panel keeps the heading, so one line stays under it
+  // Until the page is reloaded one line stays under the heading, so the section is still visible
   assert.match(root.textContent, /^This guide is hidden\./);
+  const hiddenNow = fire();
+  assert.equal(hiddenNow.visible, true);
+  assert.equal(hiddenNow.pinned, true);
   // Nothing for a section the panel already knows makes it show "plugin disabled"
-  assert.equal(fire().visible, false);
   const fresh = run({ ...example(), progress: { ...done, hidden: true } }).section;
   assert.equal(fresh.id, PLUGIN.id);
   assert.equal(fresh.visible, false);
+  assert.equal(fresh.pinned, true);
   assert.equal(fresh.content.textContent, '');
 
   button(root, 'Show it again').listeners.click();
@@ -839,8 +849,50 @@ test('more than 50 rows in a group wait behind "Show more"', () => {
 });
 
 test('text from settings never goes in as HTML', () => {
-  const source = readFileSync(join(ROOT, 'plugins', 'index.js'), 'utf8');
-  assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/);
+  // Every file that ends up in the script of the plugin
+  const files = ['plugins', 'common'].flatMap((folder) =>
+    readdirSync(join(ROOT, folder), { recursive: true }).filter((name) => name.endsWith('.js')).map((name) => join(ROOT, folder, name)));
+  assert.ok(files.length > 10);
+  for (const file of files) {
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/, file);
+  }
+});
+
+test('the built script registers the plugin, adds the section and its styles', async () => {
+  const script = await bundle();
+  /** Runs the script as the panel does (`runPluginCode` in flotiq-frontend), with `window` as given. */
+  const load = (window) => {
+    window.window = window;
+    new Function(`with (this) {\n${script}\n}`).call(window);
+  };
+  // The script is strict inside, also where the panel wraps it in `with`
+  assert.match(script, /^\(function \(\) \{\n'use strict';/);
+
+  // The panel is ready: the plugin registers at once
+  const added = [];
+  load({ FlotiqPlugins: { add: (pluginInfo, callback) => added.push({ pluginInfo, callback }) } });
+  assert.equal(added.length, 1);
+
+  // The panel is not ready yet: the plugin waits in the queue
+  const queue = [];
+  load({ initFlotiqPlugins: queue });
+  assert.equal(queue.length, 1);
+  assert.deepEqual(queue[0].pluginInfo, PLUGIN);
+  assert.deepEqual(added[0].pluginInfo, PLUGIN);
+
+  const events = {};
+  const globals = { getPluginSettings: () => JSON.stringify(example()), setPluginSettings: () => {}, getSpaceId: () => 'space-1' };
+  queue[0].callback({ on: (event, fn) => { events[event] = fn; } }, {}, globals);
+  assert.deepEqual(Object.keys(events), ['flotiq.dashboard.section::add']);
+
+  assert.equal(document.getElementById('migratiq-guide-style'), null);
+  const section = events['flotiq.dashboard.section::add']({ rerender: () => {} });
+  assert.equal(section.id, PLUGIN.id);
+  assert.match(section.content.textContent, /Finish your move to Flotiq/);
+  assert.match(document.getElementById('migratiq-guide-style').textContent, /\.mq-guide \{/);
+  // Shown again, the styles are not added a second time
+  events['flotiq.dashboard.section::add']({ rerender: () => {} });
+  assert.equal(head.children.length, 1);
 });
 
 test('the manifest matches the plugin', () => {

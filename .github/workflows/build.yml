@@ -26,7 +26,9 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.x
-      # The plugin has no packages, so there is nothing to install before the tests and the build
+      # The one package is esbuild, which puts the modules into one script. The lockfile fixes its version
+      # and its checksum, and its install script is not run.
+      - run: yarn install --frozen-lockfile --ignore-scripts
       - run: node --test
       - run: node scripts/build.mjs
       - name: Create tar from built plugin
